@@ -52,11 +52,32 @@ async function readRows(file) {
       const row = sheet.getRow(number);
       rows.push(Array.from({ length: Math.min(row.cellCount, 32) }, (_, index) => row.getCell(index + 1).text));
     }
-    return rows;
+    return { rows, imagesByRow: extractImages(workbook, sheet, rows) };
   } catch (error) {
     if (error instanceof InputError) throw error;
     throw new InputError("File XLSX tidak terbaca.");
   }
+}
+
+function extractImages(workbook, sheet, rows) {
+  const imagesByRow = new Map();
+  const imageColumn = rows[0]?.findIndex(value => value.trim().toLowerCase() === "gambar") ?? -1;
+  if (imageColumn < 0) return imagesByRow;
+  let totalSize = 0;
+  for (const item of sheet.getImages()) {
+    const { nativeRow: row, nativeCol: column } = item.range.tl;
+    if (column !== imageColumn || row < 1 || row >= rows.length) continue;
+    if (imagesByRow.has(row)) throw new InputError(`Baris ${row + 1}: hanya satu gambar per soal.`);
+    const media = workbook.getImage(item.imageId);
+    const buffer = Buffer.from(media?.buffer ?? []);
+    const png = buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
+    const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    if (!png && !jpeg) throw new InputError(`Baris ${row + 1}: gunakan gambar PNG atau JPEG.`);
+    totalSize += buffer.length;
+    if (totalSize > maximumUpload) throw new InputError("Jumlah ukuran gambar maksimal 2 MB.");
+    imagesByRow.set(row, `data:image/${png ? "png" : "jpeg"};base64,${buffer.toString("base64")}`);
+  }
+  return imagesByRow;
 }
 
 async function writeImport(item) {
@@ -102,7 +123,8 @@ export default {
         await writeImport(item);
         return reply({ id: item.packId, removed: true });
       }
-      const questions = parseRows(await readRows(form.get("file")));
+      const { rows, imagesByRow } = await readRows(form.get("file"));
+      const questions = parseRows(rows, imagesByRow);
       const target = String(form.get("target") ?? "");
       const item = prepareImport(form, questions, target ? (await fetchBank()).packages : []);
       const duplicate = await writeImport(item);
