@@ -58,6 +58,7 @@ h3{font-size:21px;letter-spacing:-.02em}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .question-title{font-size:22px}
+.question-image{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px}
 fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .option{display:flex;gap:11px;align-items:center;border:1px solid var(--line);padding:11px 13px;border-radius:10px;cursor:pointer}
 .option input{margin:0;accent-color:var(--green)}
@@ -290,6 +291,7 @@ function renderQuiz() {
         <button class="btn" data-action="flag" aria-pressed="${Boolean(attempt.flagged[question.id])}" aria-label="Tandai ragu">${attempt.flagged[question.id] ? "★ Ditandai ragu" : "☆ Tandai ragu"}</button>
       </div>
       <h1 class="question-title" id="questionTitle" tabindex="-1">${escapeHtml(question.text)}</h1>
+      ${renderQuestionImage(question)}
       <fieldset aria-labelledby="questionTitle" ${checked ? "disabled" : ""}>
         ${question.options.map((option, index) => renderOption(attempt, question, option, index, checked)).join("")}
       </fieldset>
@@ -382,6 +384,12 @@ function renderResult() {
   </div>`;
 }
 
+function renderQuestionImage(question) {
+  if (!question.image || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(question.image)) return "";
+  const extension = question.image.startsWith("data:image/png") ? "png" : "jpg";
+  return `<a href="${question.image}" download="gambar-soal.${extension}" aria-label="Unduh gambar soal dalam ukuran asli"><img class="question-image" src="${question.image}" alt="Gambar untuk soal ini"></a>`;
+}
+
 function renderReview(result, question) {
   const status = { correct:"Benar", incorrect:"Salah", blank:"Kosong" }[outcome(result, question)];
   const selected = result.answers[question.id];
@@ -389,7 +397,7 @@ function renderReview(result, question) {
   const number = result.ids.indexOf(question.id) + 1;
   return `<details class="review">
     <summary>${number}. ${escapeHtml(question.text)} · ${status}</summary>
-    <div class="detail"><p>Jawaban kamu <strong>${answer}</strong></p>
+    <div class="detail">${renderQuestionImage(question)}<p>Jawaban kamu <strong>${answer}</strong></p>
       <p>Kunci <strong>${letters[question.answer]}. ${escapeHtml(question.options[question.answer])}</strong></p>
       ${renderExplanations(question)}</div>
   </details>`;
@@ -450,7 +458,7 @@ function renderAdmin() {
         </div>
         <label>Kunci admin<input name="adminKey" type="password" autocomplete="off" required></label>
         <label>File Excel<input name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
-        <p class="muted small">Isi lembar pertama sesuai template. Batas per file 500 soal dan 2 MB.</p>
+        <p class="muted small">Isi lembar pertama sesuai template. Untuk soal bergambar, sisipkan PNG atau JPEG di atas sel pada kolom gambar di baris soal. Batas per file 500 soal dan 2 MB.</p>
         <div class="actions">
           <a class="btn" href="/template-bank-soal.xlsx" download="template-bank-soal.xlsx">Unduh template Excel</a>
           <button type="submit" class="btn primary">Unggah dan terbitkan</button>
