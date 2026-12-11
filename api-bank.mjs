@@ -227,14 +227,17 @@ export default {
       if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
         return reply({ message: "Format unggahan tidak didukung." }, 415);
       }
-      if (Number(request.headers.get("content-length")) > maximumUpload + 100000) {
+      if (Number(request.headers.get("content-length")) > maximumUpload + 160000) {
         return reply({ message: "Ukuran file maksimal 2 MB." }, 413);
       }
       const form = await request.formData();
       const mode = form.get("mode");
       if (mode === "edit-question") {
         const image = form.get("imageMode") === "upload" ? await readQuestionImage(form.get("imageFile")) : undefined;
-        const item = prepareQuestionEdit(form, await fetchBank(), image);
+        const explanationFile = form.get("explanationImageFile");
+        const explanationImage = explanationFile instanceof File && explanationFile.size
+          ? await readQuestionImage(explanationFile) : undefined;
+        const item = prepareQuestionEdit(form, await fetchBank(), image, explanationImage, maximumUpload);
         await writeImport(item);
         return reply({ id: item.packId, edited: true });
       }

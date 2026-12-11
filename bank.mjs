@@ -77,7 +77,12 @@ export function prepareImport(form, questions, existing, deletedIds = new Set())
   };
 }
 
-export function prepareQuestionEdit(form, bank, uploadedImage) {
+function embeddedImageBytes(image) {
+  if (!image?.startsWith("data:image/")) return 0;
+  return Buffer.from(image.slice(image.indexOf(",") + 1), "base64").length;
+}
+
+export function prepareQuestionEdit(form, bank, uploadedImage, explanationImage, maximumImageBytes = 2 * 1024 * 1024) {
   const packId = clean(form.get("target"), 90);
   const questionId = clean(form.get("questionId"), 100);
   const pack = bank.packages.find(item => item.id === packId);
@@ -113,6 +118,17 @@ export function prepareQuestionEdit(form, bank, uploadedImage) {
     }
     default:
       throw new InputError("Pilih tindakan untuk gambar.");
+  }
+  if (form.has("explanation")) question.explanation = clean(form.get("explanation"), 6000);
+  const explanationFields = ["A", "B", "C", "D", "E"].map(letter => "explanation" + letter);
+  if (explanationFields.some(name => form.has(name))) {
+    question.optionExplanations = explanationFields.map((name, index) =>
+      form.has(name) ? clean(form.get(name), 2500) : (current.optionExplanations?.[index] ?? ""));
+  }
+  if (explanationImage) question.explanationImage = explanationImage;
+  else if (form.get("removeExplanationImage") === "yes") delete question.explanationImage;
+  if (embeddedImageBytes(question.image) + embeddedImageBytes(question.explanationImage) > maximumImageBytes) {
+    throw new InputError("Total gambar tertanam untuk satu soal maksimal 2 MB. Perkecil gambar atau gunakan link untuk gambar soal.");
   }
   const importId = randomUUID();
   question.revision = importId;

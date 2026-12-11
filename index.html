@@ -94,6 +94,7 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .admin-form input,.admin-form select,.admin-form textarea{font:inherit;display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px;background:var(--paper);color:var(--ink)}
 .admin-form textarea{resize:vertical}
 .editor-preview .question-image{max-width:360px}
+.editor-checkbox input{display:inline-block;width:auto;margin-right:4px}
 .admin-form input[type=file]{padding:8px}
 .filter[aria-pressed="true"]{background:var(--mint);border-color:var(--green)}
 dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;padding:23px;color:var(--ink)}
@@ -441,13 +442,17 @@ function renderResult() {
 }
 
 function renderQuestionImage(question) {
-  if (!question.image) return "";
-  if (/^https:\/\//i.test(question.image)) {
-    return `<a href="${escapeHtml(question.image)}" target="_blank" rel="noopener noreferrer" aria-label="Buka gambar soal dalam ukuran asli"><img class="question-image" src="${escapeHtml(question.image)}" referrerpolicy="no-referrer" alt="Gambar untuk soal ini"></a>`;
+  return renderImage(question.image, "soal");
+}
+
+function renderImage(image, context) {
+  if (!image) return "";
+  if (/^https:\/\//i.test(image)) {
+    return `<a href="${escapeHtml(image)}" target="_blank" rel="noopener noreferrer" aria-label="Buka gambar ${context} dalam ukuran asli"><img class="question-image" src="${escapeHtml(image)}" referrerpolicy="no-referrer" alt="Gambar ${context}"></a>`;
   }
-  if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(question.image)) return "";
-  const extension = question.image.startsWith("data:image/png") ? "png" : "jpg";
-  return `<a href="${question.image}" download="gambar-soal.${extension}" aria-label="Unduh gambar soal dalam ukuran asli"><img class="question-image" src="${question.image}" alt="Gambar untuk soal ini"></a>`;
+  if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return "";
+  const extension = image.startsWith("data:image/png") ? "png" : "jpg";
+  return `<a href="${image}" download="gambar-${context}.${extension}" aria-label="Unduh gambar ${context} dalam ukuran asli"><img class="question-image" src="${image}" alt="Gambar ${context}"></a>`;
 }
 
 function renderReview(result, question) {
@@ -530,7 +535,7 @@ function renderExplanations(question) {
       const correct = index === question.answer;
       return `<li class="${correct ? "good" : "bad"}"><strong>${letters[index]}. ${escapeHtml(option)} · ${correct ? "Benar" : "Salah"}</strong>
         <div>${escapeHtml(question.optionExplanations?.[index] ?? "")}</div></li>`;
-    }).join("")}</ol>${source}`;
+    }).join("")}</ol>${renderImage(question.explanationImage, "pembahasan")}${source}`;
 }
 
 function openProfile() {
@@ -754,6 +759,16 @@ function renderQuestionEditor() {
         </select></label>
         <label id="editorImageLink" hidden>Link gambar HTTPS<input name="imageUrl" type="url" maxlength="2000" disabled></label>
         <label id="editorImageFile" hidden>File gambar PNG atau JPEG, maksimal 2 MB<input name="imageFile" type="file" accept="image/png,image/jpeg" disabled></label>
+        <fieldset>
+          <legend><strong>Pembahasan</strong></legend>
+          <label>Pembahasan utama<textarea name="explanation" rows="4" maxlength="6000">${escapeHtml(question.explanation ?? "")}</textarea></label>
+          ${letters.map((letter, index) => `<label>Pembahasan pilihan ${letter}
+            <textarea name="explanation${letter}" rows="2" maxlength="2500">${escapeHtml(question.optionExplanations?.[index] ?? "")}</textarea></label>`).join("")}
+          ${question.explanationImage ? `<div class="editor-preview">${renderImage(question.explanationImage, "pembahasan")}</div>` : ""}
+          <label>Gambar pembahasan PNG atau JPEG<input name="explanationImageFile" type="file" accept="image/png,image/jpeg" aria-describedby="editorImageLimit"></label>
+          ${question.explanationImage ? '<label class="editor-checkbox"><input type="checkbox" name="removeExplanationImage" value="yes"> Hapus gambar pembahasan</label>' : ""}
+          <p class="muted small" id="editorImageLimit">Total gambar yang diunggah untuk satu soal maksimal 2 MB, termasuk gambar soal dan gambar pembahasan.</p>
+        </fieldset>
         <div class="actions">
           <button class="btn primary" type="submit">Simpan perubahan</button>
           <button class="btn danger" type="button" data-action="delete-question">Hapus soal</button>
@@ -778,8 +793,9 @@ async function saveQuestionEditor(form, deleting = false) {
   const editing = editorQuestion;
   if (deleting && !window.confirm(`Hapus soal ${editing.number} dari paket “${editing.pack.title}” untuk semua pengguna?`)) return;
   const payload = deleting ? new FormData() : new FormData(form);
-  if ((payload.get("imageFile")?.size ?? 0) > 2 * 1024 * 1024) {
-    form.querySelector("#editorStatus").textContent = "Ukuran gambar maksimal 2 MB.";
+  const uploadSize = (payload.get("imageFile")?.size ?? 0) + (payload.get("explanationImageFile")?.size ?? 0);
+  if (uploadSize > 2 * 1024 * 1024) {
+    form.querySelector("#editorStatus").textContent = "Total unggahan gambar maksimal 2 MB.";
     return;
   }
   payload.set("mode", deleting ? "delete" : "edit-question");
