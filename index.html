@@ -122,7 +122,10 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
       <button type="button" class="btn filter" data-account-mode="register">Daftar</button>
       <button type="button" class="btn filter" data-account-mode="guest">Tamu</button>
     </div>
-    <p class="muted small" id="registrationHelp" hidden>Daftar dengan username saja, tanpa email. Pilih password yang berbeda dari password akun lain dan mudah kamu ingat. Fitur lupa password belum tersedia.</p>
+    <div class="stack muted small" id="registrationHelp" hidden>
+      <p><strong>Kenapa daftar jadi member?</strong> Progres dan riwayat latihanmu tersimpan otomatis. Masuk dengan akun yang sama di HP, tablet, atau laptop untuk melanjutkan dari soal terakhir.</p>
+      <p>Daftar dengan username saja, tanpa email. Pilih password yang berbeda dari password akun lain dan mudah kamu ingat. Fitur lupa password belum tersedia.</p>
+    </div>
     <form class="stack" id="profileForm">
       <label id="accountName">Username<input id="username" name="username" minlength="3" maxlength="30" autocomplete="username"></label>
       <label id="accountPassword">Password<input name="password" type="password" minlength="8" maxlength="128"></label>
