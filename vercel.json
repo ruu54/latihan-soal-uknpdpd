@@ -11,6 +11,10 @@
     {
       "src": "template-bank-soal.xlsx",
       "use": "@vercel/static"
+    },
+    {
+      "src": "admin-cat.png",
+      "use": "@vercel/static"
     }
   ],
   "regions": [
@@ -28,6 +32,10 @@
     {
       "dest": "/template-bank-soal.xlsx",
       "src": "/template-bank-soal.xlsx"
+    },
+    {
+      "dest": "/admin-cat.png",
+      "src": "/admin-cat.png"
     }
   ]
 }
