@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export const columns = ["soal", "a", "b", "c", "d", "e", "kunci", "pembahasan"];
 export const optionColumns = ["bahas_a", "bahas_b", "bahas_c", "bahas_d", "bahas_e"];
@@ -55,7 +55,7 @@ export function parseRows(rows, imagesByRow = new Map()) {
   return questions;
 }
 
-export function prepareImport(form, questions, existing) {
+export function prepareImport(form, questions, existing, deletedIds = new Set()) {
   const targetId = clean(form.get("target"), 90);
   const title = targetId ? "" : clean(form.get("title"), 100);
   const topic = targetId ? "" : clean(form.get("topic"), 120);
@@ -63,7 +63,10 @@ export function prepareImport(form, questions, existing) {
   if (targetId && !existing.some(pack => pack.id === targetId)) {
     throw new InputError("Paket tujuan tidak ditemukan. Muat ulang halaman admin.");
   }
-  const signature = createHash("sha256").update(JSON.stringify({ targetId, title, topic, questions })).digest("hex");
+  let signature = createHash("sha256").update(JSON.stringify({ targetId, title, topic, questions })).digest("hex");
+  while (!targetId && deletedIds.has("bank-" + signature)) {
+    signature = createHash("sha256").update(signature).digest("hex");
+  }
   return {
     importId: signature,
     packId: targetId || "bank-" + signature,
@@ -84,7 +87,21 @@ export function prepareRemoval(form, bank) {
   return { importId, packId, removedQuestionId: questionId, createdAt: new Date().toISOString() };
 }
 
-export function collectBank(imports) {
+export function preparePackageChange(form, bank, mode) {
+  const packId = clean(form.get("target"), 90);
+  const pack = bank.packages.find(item => item.id === packId);
+  if (!pack) throw new InputError("Paket tidak ditemukan atau sudah dihapus.");
+  if (mode === "rename-package") {
+    const renamedTitle = clean(form.get("title"), 100);
+    if (!renamedTitle) throw new InputError("Isi nama paket.");
+    if (renamedTitle === pack.title) return null;
+    return { importId: randomUUID(), packId, renamedTitle, createdAt: new Date().toISOString() };
+  }
+  const importId = createHash("sha256").update(JSON.stringify({ packId, action: "delete-package" })).digest("hex");
+  return { importId, packId, removedPackage: true, createdAt: new Date().toISOString() };
+}
+
+export function collectBank(imports, deletedIds = new Set()) {
   const packages = new Map();
   const ordered = [...imports].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.importId.localeCompare(b.importId));
   for (const item of ordered) {
@@ -97,7 +114,17 @@ export function collectBank(imports) {
       removedByPackage.get(item.packId).add(item.removedQuestionId);
       continue;
     }
-    packages.get(item.packId)?.questions.push(...item.questions);
+    const pack = packages.get(item.packId);
+    if (item.removedPackage) {
+      deletedIds.add(item.packId);
+    } else if (pack && item.renamedTitle) {
+      pack.title = item.renamedTitle;
+    } else if (pack) {
+      pack.questions.push(...item.questions);
+    }
+  }
+  for (const id of deletedIds) {
+    packages.delete(id);
   }
   for (const pack of packages.values()) {
     const removed = removedByPackage.get(pack.id);
