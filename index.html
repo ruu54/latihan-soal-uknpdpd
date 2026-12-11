@@ -32,6 +32,11 @@ h3{font-size:21px;letter-spacing:-.02em}
 .hero h1{position:relative;z-index:1}
 .section-title{margin:34px 0 16px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
+.mode-card{gap:10px}
+.mode-card p{margin-bottom:6px}
+.mode-card .btn{margin-top:auto}
+.mode-status{margin-top:auto;display:inline-block;border-radius:999px;background:var(--bg);color:var(--muted);padding:5px 11px;font-size:14px;font-weight:650}
 .card,.panel{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:24px}
 .card{display:flex;flex-direction:column;gap:13px;align-items:flex-start}
 .icon{width:43px;height:43px;border-radius:12px;background:var(--mint);color:var(--green)}
@@ -40,7 +45,7 @@ h3{font-size:21px;letter-spacing:-.02em}
 .card .btn{margin-top:7px;width:100%}
 .muted{color:var(--muted)}
 .small{font-size:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:43px;padding:8px 15px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-weight:650;text-align:center}
+.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:43px;padding:8px 15px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-weight:650;text-align:center}
 .btn:not(:disabled):hover{border-color:var(--green);background:var(--mint)}
 .primary{background:var(--green);border-color:var(--green);color:#fff}
 .primary:not(:disabled):hover{background:#174632;color:#fff}
@@ -203,6 +208,7 @@ function render() {
   profileButton.textContent = profile() ? profile().name + " · Ganti" : "Masuk";
   profileButton.title = profileButton.textContent;
   if (page === "home") renderHome();
+  if (page === "practice") renderPractice();
   if (page === "quiz") renderQuiz();
   if (page === "result") renderResult();
   if (page === "admin") renderAdmin();
@@ -215,10 +221,27 @@ function renderHome() {
   main.innerHTML = `
     <section class="hero" aria-labelledby="heroTitle">
       <h1 id="heroTitle" tabindex="-1">Latihan Soal UKNPDPD</h1>
-      <p>Pilih paket, cek jawaban, dan ulangi soal yang masih sulit.</p>
+      <p>Pilih mode untuk mulai belajar.</p>
     </section>
+    <div class="grid mode-grid">
+      <section class="card mode-card" aria-labelledby="practiceModeTitle">
+        <h2 id="practiceModeTitle">Latihan Soal</h2>
+        <p class="muted">Kerjakan soal sesuai ritmemu dan lihat pembahasan setiap kali menyimpan jawaban.</p>
+        <a class="btn primary" href="#latihan">Lihat paket latihan</a>
+      </section>
+      <section class="card mode-card" aria-labelledby="tryOutModeTitle">
+        <h2 id="tryOutModeTitle">Try Out</h2>
+        <p class="muted">Simulasi ujian dengan batas waktu dan pembahasan di akhir.</p>
+        <span class="mode-status">Coming soon</span>
+      </section>
+    </div>`;
+}
+
+function renderPractice() {
+  main.innerHTML = `
+    <a class="btn" href="#">← Dashboard</a>
     <section aria-labelledby="packageTitle">
-      <h2 class="section-title" id="packageTitle">Pilih paket</h2>
+      <h1 class="section-title question-title" id="packageTitle" tabindex="-1">Paket Latihan Soal</h1>
       ${bankStatus === "error" ? '<p class="feedback warning" role="status">Bank soal tambahan belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>' : ""}
       ${bankStatus === "loading" ? '<p class="muted" role="status">Memuat paket soal…</p>' : ""}
       ${bankStatus === "ready" && !availablePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
@@ -249,7 +272,7 @@ function openPackage(id) {
     return;
   }
   currentPackage = availablePackages().find(item => item.id === id);
-  if (!currentPackage) return go("home");
+  if (!currentPackage) return go("practice");
   const saved = record();
   if (saved?.attempt) {
     saved.attempt.questions ??= saved.attempt.ids.map(questionId => questionById(currentPackage, saved.attempt, questionId));
@@ -289,7 +312,7 @@ function renderQuiz() {
   const count = attempt.ids.filter(id => attempt.checked[id]).length;
   main.innerHTML = `<div class="stack">
     <div class="row">
-      <button class="btn" data-action="home">← Semua paket</button>
+      <button class="btn" data-action="packages">← Semua paket</button>
       <span class="muted small">${count}/${attempt.ids.length} terjawab</span>
     </div>
     <div class="quiz-layout">
@@ -372,7 +395,7 @@ function renderResult() {
   const visible = result.ids.filter(id => filter === "all" || outcome(result, questionById(currentPackage, result, id)) === filter);
   const retryIds = result.ids.filter(id => currentPackage.questions.some(question => question.id === id && outcome(result, question) === "incorrect"));
   main.innerHTML = `<div class="narrow stack">
-    <div><button class="btn" data-action="home">← Semua paket</button></div>
+    <div><button class="btn" data-action="packages">← Semua paket</button></div>
     <section class="panel" aria-labelledby="resultTitle">
       <h1 class="question-title" id="resultTitle" tabindex="-1">Hasil ${escapeHtml(currentPackage.title)}</h1>
       <div class="stats">
@@ -454,14 +477,14 @@ async function loadBank() {
     if (request !== bankRequest) return;
     bankStatus = "error";
   }
-  if (page === "home") render();
+  if (page === "practice") render();
   if (page === "admin") updateAdminTargets();
 }
 
 function renderAdmin() {
   if (!adminKey) {
     main.innerHTML = `<div class="narrow stack">
-      <div><button class="btn" data-action="home">← Semua paket</button></div>
+      <div><button class="btn" data-action="packages">← Semua paket</button></div>
       <section class="panel stack" aria-labelledby="adminTitle">
         <h1 id="adminTitle" class="question-title" tabindex="-1">Masuk admin</h1>
         <form class="admin-form stack" id="adminLogin">
@@ -474,7 +497,7 @@ function renderAdmin() {
     return;
   }
   main.innerHTML = `<div class="narrow stack">
-    <div><button class="btn" data-action="home">← Semua paket</button></div>
+    <div><button class="btn" data-action="packages">← Semua paket</button></div>
     <section class="panel stack" aria-labelledby="adminTitle">
       <h1 id="adminTitle" class="question-title" tabindex="-1">Kelola bank soal</h1>
       <div><button type="button" class="btn" data-action="admin-logout">Keluar admin</button></div>
@@ -661,11 +684,12 @@ main.addEventListener("submit", event => {
 });
 
 function syncRoute() {
-  go(location.hash === "#admin" ? "admin" : "home");
+  if (location.hash === "#admin") return go("admin");
+  go(location.hash === "#latihan" ? "practice" : "home");
 }
 
 function home() {
-  if (location.hash === "#admin") location.hash = "";
+  if (location.hash) location.hash = "";
   else go("home");
 }
 
@@ -691,7 +715,6 @@ document.querySelector("#profileForm").addEventListener("submit", event => {
   save();
   profileDialog.close();
   if (nextPackage) openPackage(nextPackage);
-  else if (page !== "admin") go("home");
   else render();
 });
 
@@ -723,7 +746,11 @@ main.addEventListener("click", event => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const { action, id, index } = button.dataset;
-  if (action === "home") return home();
+  if (action === "packages") {
+    if (location.hash !== "#latihan") location.hash = "latihan";
+    else go("practice");
+    return;
+  }
   if (action === "admin-logout") {
     adminKey = "";
     return go("admin");
