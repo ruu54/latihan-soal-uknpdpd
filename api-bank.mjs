@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { get, head, list, put } from "@vercel/blob";
 import ExcelJS from "exceljs";
-import { collectBank, InputError, parseRows, prefix, prepareImport, prepareRemoval } from "./bank.mjs";
+import { collectBank, InputError, parseRows, prefix, prepareImport, preparePackageChange, prepareRemoval } from "./bank.mjs";
 
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const maximumUpload = 2 * 1024 * 1024;
@@ -18,7 +18,7 @@ function authorized(request, expected) {
   return timingSafeEqual(hash(actual), hash("Bearer " + expected));
 }
 
-async function fetchBank() {
+async function fetchBank(deletedIds) {
   let cursor;
   const imports = [];
   do {
@@ -33,7 +33,7 @@ async function fetchBank() {
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
-  return collectBank(imports);
+  return collectBank(imports, deletedIds);
 }
 
 async function readRows(file) {
@@ -123,10 +123,18 @@ export default {
         await writeImport(item);
         return reply({ id: item.packId, removed: true });
       }
+      if (mode === "rename-package" || mode === "delete-package") {
+        const item = preparePackageChange(form, await fetchBank(), mode);
+        if (item) await writeImport(item);
+        return mode === "rename-package"
+          ? reply({ id: String(form.get("target") ?? "").trim(), renamed: true })
+          : reply({ removedPackage: true });
+      }
       const { rows, imagesByRow } = await readRows(form.get("file"));
       const questions = parseRows(rows, imagesByRow);
-      const target = String(form.get("target") ?? "");
-      const item = prepareImport(form, questions, target ? (await fetchBank()).packages : []);
+      const deletedIds = new Set();
+      const bank = await fetchBank(deletedIds);
+      const item = prepareImport(form, questions, bank.packages, deletedIds);
       const duplicate = await writeImport(item);
       return reply({ id: item.packId, count: item.questions.length, duplicate }, duplicate ? 200 : 201);
     } catch (error) {
