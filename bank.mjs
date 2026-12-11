@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 
 export const columns = ["soal", "a", "b", "c", "d", "e", "kunci", "pembahasan"];
 export const optionColumns = ["bahas_a", "bahas_b", "bahas_c", "bahas_d", "bahas_e"];
-export const demoIds = ["dummy-1", "dummy-2", "dummy-3"];
 export const prefix = "latihan-soal/import/";
 
 export class InputError extends Error {}
@@ -35,7 +34,14 @@ export function parseRows(rows) {
       if (optionExplanations.some(explanation => !explanation)) {
         throw new InputError("Lengkapi alasan untuk setiap opsi di kolom bahas_a sampai bahas_e.");
       }
-      questions.push({ text, options, answer: key.charCodeAt(0) - 65, explanation: field("pembahasan", 6000), optionExplanations });
+      const sourceUrl = field("url_rujukan", 1500);
+      if (sourceUrl && !URL.canParse(sourceUrl)) throw new InputError("URL rujukan tidak valid.");
+      if (sourceUrl && new URL(sourceUrl).protocol !== "https:") throw new InputError("URL rujukan harus memakai HTTPS.");
+      const source = field("rujukan", 250);
+      questions.push({
+        text, options, answer: key.charCodeAt(0) - 65, explanation: field("pembahasan", 6000),
+        optionExplanations, ...(source ? { source } : {}), ...(sourceUrl ? { sourceUrl } : {})
+      });
     } catch (error) {
       throw new InputError(`Baris ${index + 2}: ${error.message}`);
     }
@@ -49,7 +55,7 @@ export function prepareImport(form, questions, existing) {
   const title = targetId ? "" : clean(form.get("title"), 100);
   const topic = targetId ? "" : clean(form.get("topic"), 120);
   if (!targetId && !title) throw new InputError("Isi nama paket baru.");
-  if (targetId && !demoIds.includes(targetId) && !existing.some(pack => pack.id === targetId)) {
+  if (targetId && !existing.some(pack => pack.id === targetId)) {
     throw new InputError("Paket tujuan tidak ditemukan. Muat ulang halaman admin.");
   }
   const signature = createHash("sha256").update(JSON.stringify({ targetId, title, topic, questions })).digest("hex");
@@ -66,7 +72,7 @@ export function prepareImport(form, questions, existing) {
 export function prepareRemoval(form, bank) {
   const packId = clean(form.get("target"), 90);
   const questionId = clean(form.get("questionId"), 100);
-  const pack = [...bank.packages, ...bank.demoPackages].find(item => item.id === packId);
+  const pack = bank.packages.find(item => item.id === packId);
   const exists = pack?.questions.some(question => question.id === questionId);
   if (!exists) throw new InputError("Soal tidak ditemukan atau sudah dihapus.");
   const importId = createHash("sha256").update(JSON.stringify({ packId, questionId, action: "delete" })).digest("hex");
@@ -76,12 +82,6 @@ export function prepareRemoval(form, bank) {
 export function collectBank(imports) {
   const packages = new Map();
   const ordered = [...imports].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.importId.localeCompare(b.importId));
-  const demoPackages = demoIds.map(id => ({
-    id,
-    questions: Array.from({ length: 5 }, (_, index) => ({ id: String(index + 1) })),
-    added: [],
-    removed: []
-  }));
   for (const item of ordered) {
     if (item.title) packages.set(item.packId, { id: item.packId, title: item.title, topic: item.topic, questions: [] });
   }
@@ -92,18 +92,11 @@ export function collectBank(imports) {
       removedByPackage.get(item.packId).add(item.removedQuestionId);
       continue;
     }
-    const demo = demoPackages.find(pack => pack.id === item.packId);
-    if (demo) demo.added.push(...item.questions);
-    else packages.get(item.packId)?.questions.push(...item.questions);
-  }
-  for (const pack of demoPackages) {
-    pack.removed = [...(removedByPackage.get(pack.id) ?? [])];
-    pack.added = pack.added.filter(question => !pack.removed.includes(question.id));
-    pack.questions = [...pack.questions.filter(question => !pack.removed.includes(question.id)), ...pack.added];
+    packages.get(item.packId)?.questions.push(...item.questions);
   }
   for (const pack of packages.values()) {
     const removed = removedByPackage.get(pack.id);
     if (removed) pack.questions = pack.questions.filter(question => !removed.has(question.id));
   }
-  return { packages: [...packages.values()], demoPackages };
+  return { packages: [...packages.values()] };
 }

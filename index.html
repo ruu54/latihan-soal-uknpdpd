@@ -47,11 +47,11 @@ h3{font-size:21px;letter-spacing:-.02em}
 #profileButton{max-width:55%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
 .stack{display:grid;gap:16px}
 .narrow{max-width:760px;margin:auto}
-.quiz-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(255px,1fr);gap:16px;align-items:start}
+.quiz-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,320px);gap:16px;align-items:start}
+.number-panel{position:sticky;top:16px;min-width:0}
+.question-actions{border-top:1px solid var(--line);padding-top:14px}
 .explanations{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .explanations li{padding:10px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
-.admin-form textarea{font:inherit;display:block;width:100%;min-height:66px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px}
-.admin-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px}
 .manage-list{display:grid;gap:8px;padding:0;margin:0;list-style:none}
 .manage-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:8px;border-bottom:1px solid var(--line)}
 .manage-list li span{min-width:0;overflow-wrap:anywhere}
@@ -67,8 +67,8 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .warning{background:var(--cream);color:var(--gold)}
 .letter{font-weight:750}
 .feedback{padding:13px;border-radius:10px}
-.jump{display:flex;flex-wrap:wrap;gap:7px}
-.jump .btn{min-width:43px;padding-inline:9px}
+.jump{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;max-height:min(54vh,480px);overflow:auto;padding:4px;scrollbar-gutter:stable}
+.jump .btn{min-width:0;padding-inline:3px;font-variant-numeric:tabular-nums}
 .jump [aria-current="step"]{outline:2px solid var(--green);outline-offset:2px}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:15px}
 .stats div{padding:12px;background:var(--bg);border-radius:12px}
@@ -85,8 +85,8 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;padding:23px;color:var(--ink)}
 dialog::backdrop{background:#10291d85}
 dialog input{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px}
-@media(max-width:720px){.quiz-layout{grid-template-columns:1fr}}
-@media(max-width:650px){.wrap{padding-inline:15px}main{padding-block:26px 40px}.grid,.admin-options{grid-template-columns:1fr}.card,.panel{padding:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.quiz-layout{grid-template-columns:1fr}.number-panel{position:static}.jump{grid-template-columns:repeat(auto-fit,minmax(37px,1fr));max-height:180px}}
+@media(max-width:650px){.wrap{padding-inline:15px}main{padding-block:26px 40px}.grid{grid-template-columns:1fr}.card,.panel{padding:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -124,68 +124,7 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 "use strict";
 
 // Gunakan ID paket dan ID soal baru ketika mengganti konten dummy dengan bank soal asli.
-const demoPackages = [
-  {
-    id: "dummy-1", title: "Paket 1", topic: "Hitung dasar",
-    questions: [
-      { id:"1", text:"Berapa hasil dari 6 × 7?", options:["36","40","42","48","56"], answer:2, explanation:"Enam kelompok yang masing-masing berisi tujuh berjumlah 42." },
-      { id:"2", text:"Berapa 25% dari 80?", options:["20","15","25","30","40"], answer:0, explanation:"Dua puluh lima persen sama dengan seperempat. 80 dibagi 4 adalah 20." },
-      { id:"3", text:"Pecahan manakah yang senilai dengan 0,75?", options:["1/2","2/5","2/3","3/4","4/5"], answer:3, explanation:"Tiga per empat sama dengan 75 per 100." },
-      { id:"4", text:"Berapa keliling persegi dengan sisi 9 cm?", options:["18 cm","36 cm","45 cm","72 cm","81 cm"], answer:1, explanation:"Keliling persegi dihitung dengan mengalikan panjang sisi dengan empat." },
-      { id:"5", text:"Berapa rata-rata dari 4, 8, dan 12?", options:["4","6","7","10","8"], answer:4, explanation:"Jumlah ketiga bilangan adalah 24. Membaginya dengan tiga menghasilkan 8." }
-    ]
-  },
-  {
-    id: "dummy-2", title: "Paket 2", topic: "Sains umum",
-    questions: [
-      { id:"1", text:"Planet manakah yang paling dekat dengan Matahari?", options:["Venus","Merkurius","Bumi","Mars","Jupiter"], answer:1, explanation:"Merkurius memiliki orbit paling dekat dengan Matahari." },
-      { id:"2", text:"Apa nama proses perubahan uap air menjadi cairan?", options:["Membeku","Mencair","Menguap","Mengembun","Menyublim"], answer:3, explanation:"Pengembunan adalah perubahan wujud dari gas menjadi cair." },
-      { id:"3", text:"Satuan arus listrik dalam SI adalah apa?", options:["Ampere","Volt","Ohm","Watt","Joule"], answer:0, explanation:"Ampere adalah satuan SI untuk arus listrik." },
-      { id:"4", text:"Gas apa yang diserap tumbuhan saat fotosintesis?", options:["Helium","Neon","Hidrogen","Argon","Karbon dioksida"], answer:4, explanation:"Pada fotosintesis, tumbuhan menggunakan karbon dioksida dan air untuk membentuk gula." },
-      { id:"5", text:"Benda manakah yang paling mudah ditarik magnet biasa?", options:["Kertas","Kaca","Paku besi","Kayu","Karet"], answer:2, explanation:"Besi bersifat feromagnetik sehingga dapat ditarik magnet." }
-    ]
-  },
-  {
-    id: "dummy-3", title: "Paket 3", topic: "Bahasa Indonesia",
-    questions: [
-      { id:"1", text:"Manakah penulisan kata yang baku?", options:["Resiko","Risikko","Risiko","Ressiko","Riziko"], answer:2, explanation:"Bentuk baku untuk kemungkinan terjadinya sesuatu yang merugikan adalah risiko." },
-      { id:"2", text:"Manakah lawan kata dari «sementara»?", options:["Singkat","Sebentar","Sesaat","Tetap","Ringkas"], answer:3, explanation:"Sementara berarti berlangsung untuk waktu terbatas. Tetap menyatakan keadaan yang berlanjut." },
-      { id:"3", text:"Manakah penulisan kata depan yang tepat?", options:["Di rumah","Dirumah","Di-rumah","DiRumah","DIrumah"], answer:0, explanation:"Kata depan di ditulis terpisah dari kata yang menunjukkan tempat." },
-      { id:"4", text:"Tanda baca apa yang lazim dipakai di akhir kalimat tanya langsung?", options:["Titik","Koma","Tanda seru","Titik koma","Tanda tanya"], answer:4, explanation:"Kalimat tanya langsung biasanya diakhiri dengan tanda tanya." },
-      { id:"5", text:"Manakah sinonim yang paling dekat dengan «cermat»?", options:["Ceroboh","Teliti","Lambat","Terburu-buru","Ragu"], answer:1, explanation:"Cermat dan teliti sama-sama menggambarkan perhatian terhadap rincian." }
-    ]
-  }
-];
-
-const demoExplanations = [
-  [
-    ["36 adalah 6 × 6.","40 adalah 5 × 8.","6 × 7 = 42.","48 adalah 6 × 8.","56 adalah 7 × 8."],
-    ["25% = ¼, dan 80 ÷ 4 = 20.","15 adalah 18,75% dari 80.","25 adalah persentase yang diminta, sedangkan hasil hitungnya 20.","30 adalah 37,5% dari 80.","40 adalah setengah dari 80."],
-    ["1/2 = 0,5.","2/5 = 0,4.","2/3 mendekati 0,667.","3/4 = 0,75.","4/5 = 0,8."],
-    ["18 cm hanya menjumlahkan dua sisi.","Keempat sisinya sama panjang, sehingga 4 × 9 = 36 cm.","45 cm setara dengan lima sisi sepanjang 9 cm.","72 cm dua kali keliling persegi ini.","81 diperoleh dari 9 × 9, yaitu luas dalam cm²."],
-    ["4 adalah angka terkecil.","6 adalah rata-rata 4 dan 8 saja.","Jika rata-rata 7, jumlah tiga angka adalah 21. Jumlah sebenarnya 24.","10 adalah rata-rata 8 dan 12 saja.","(4 + 8 + 12) ÷ 3 = 8."]
-  ],
-  [
-    ["Venus adalah planet kedua dari Matahari.","Merkurius memiliki orbit paling dekat dengan Matahari.","Bumi adalah planet ketiga dari Matahari.","Mars adalah planet keempat dari Matahari.","Jupiter adalah planet kelima dari Matahari."],
-    ["Membeku adalah peralihan dari cair ke padat.","Mencair adalah peralihan dari padat ke cair.","Menguap adalah peralihan dari cair ke gas.","Mengembun adalah peralihan dari gas ke cair.","Menyublim adalah peralihan dari padat langsung ke gas."],
-    ["Ampere mengukur arus listrik.","Volt mengukur beda potensial.","Ohm mengukur hambatan listrik.","Watt mengukur daya.","Joule mengukur energi."],
-    ["Helium adalah gas mulia yang tidak digunakan pada proses ini.","Neon adalah gas mulia yang tidak digunakan pada proses ini.","Hidrogen molekuler bukan bahan baku utama fotosintesis tumbuhan.","Argon adalah gas mulia yang tidak digunakan pada proses ini.","Karbon dioksida memasok karbon untuk pembentukan gula."],
-    ["Kertas umumnya tidak mengandung bahan feromagnetik.","Kaca biasa tidak tertarik kuat oleh magnet.","Paku besi mengandung besi yang feromagnetik.","Kayu biasa tidak tertarik kuat oleh magnet.","Karet biasa tidak tertarik kuat oleh magnet."]
-  ],
-  [
-    ["Vokal pada suku pertama bentuk baku adalah i.","Bentuk bakunya menggunakan satu k.","Risiko adalah bentuk baku.","Ejaan ini memakai vokal e dan menggandakan s.","Bentuk bakunya menggunakan s, tanpa z."],
-    ["Singkat juga menggambarkan durasi yang pendek.","Sebentar juga menggambarkan waktu yang pendek.","Sesaat juga menggambarkan waktu yang pendek.","Tetap berlawanan dengan keadaan yang hanya berlaku untuk sementara.","Ringkas menggambarkan isi yang padat atau pendek."],
-    ["Di berfungsi sebagai kata depan tempat, sehingga ditulis terpisah.","Penulisan sambung digunakan ketika di- adalah imbuhan pada kata kerja.","Gabungan kata depan dengan penanda tempat tidak memerlukan tanda hubung.","Kata depan memerlukan spasi. Huruf kapital kedua juga tidak diperlukan untuk kata rumah.","Kata depan memerlukan spasi dan penulisan huruf biasa."],
-    ["Titik lazim mengakhiri kalimat pernyataan.","Koma memisahkan bagian kalimat.","Tanda seru lazim mengakhiri seruan atau perintah tegas.","Titik koma memisahkan bagian kalimat yang berkaitan.","Tanda tanya menandai akhir pertanyaan langsung."],
-    ["Ceroboh berlawanan dengan cermat.","Teliti dan cermat sama-sama berarti memperhatikan rincian.","Lambat berkaitan dengan kecepatan.","Terburu-buru berarti melakukan sesuatu dengan tergesa.","Ragu berarti belum yakin."]
-  ]
-];
-demoPackages.forEach((pack, packIndex) => pack.questions.forEach((question, questionIndex) => {
-  question.optionExplanations = demoExplanations[packIndex][questionIndex];
-}));
-
 let bankPackages = [];
-let demoChanges = [];
 let bankStatus = "loading";
 let bankRequest = 0;
 const storageKey = "ruang-soal-v1";
@@ -224,12 +163,7 @@ function record() {
 }
 
 function availablePackages() {
-  return [...demoPackages.map(pack => {
-    const changes = demoChanges.find(item => item.id === pack.id);
-    if (!changes) return pack;
-    const remaining = pack.questions.filter(question => !changes.removed.includes(question.id));
-    return { ...pack, questions: [...remaining, ...changes.added] };
-  }), ...bankPackages];
+  return bankPackages;
 }
 
 function createAttempt(questions) {
@@ -277,6 +211,8 @@ function renderHome() {
     <section aria-labelledby="packageTitle">
       <h2 class="section-title" id="packageTitle">Pilih paket</h2>
       ${bankStatus === "error" ? '<p class="feedback warning" role="status">Bank soal tambahan belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>' : ""}
+      ${bankStatus === "loading" ? '<p class="muted" role="status">Memuat paket soal…</p>' : ""}
+      ${bankStatus === "ready" && !availablePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
       <div class="grid">${availablePackages().map((item, index) => packageCard(item, index)).join("")}</div>
     </section>`;
 }
@@ -284,7 +220,7 @@ function renderHome() {
 function packageCard(item, index) {
   const saved = profile()?.packages[item.id];
   const answered = saved?.attempt ? Object.keys(saved.attempt.answers).length : 0;
-  let status = `${item.questions.length} soal${item.id.startsWith("dummy-") ? " dummy" : ""}`;
+  let status = `${item.questions.length} soal`;
   if (saved?.attempt) status += ` · ${answered}/${saved.attempt.ids.length} terjawab`;
   if (saved?.result && !saved.attempt) status += ` · Skor terakhir ${score(item, saved.result).percentage}/100`;
   const action = saved?.attempt ? "Lanjutkan" : saved?.result ? "Lihat hasil" : item.questions.length ? "Mulai latihan" : "Belum ada soal";
@@ -327,8 +263,13 @@ function startAttempt(ids) {
 
 function questionById(pack, attempt, id) {
   return attempt.questions?.find(question => question.id === id)
-    ?? pack.questions.find(question => question.id === id)
-    ?? demoPackages.find(item => item.id === pack.id)?.questions.find(question => question.id === id);
+    ?? pack.questions.find(question => question.id === id);
+}
+
+function canJump(attempt, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= attempt.ids.length) return false;
+  const nextUnsaved = attempt.ids.findIndex(id => !attempt.checked[id]);
+  return index <= attempt.cursor || nextUnsaved === -1 || index <= nextUnsaved || Boolean(attempt.checked[attempt.ids[index]]);
 }
 
 function renderQuiz() {
@@ -336,13 +277,14 @@ function renderQuiz() {
   const question = questionById(currentPackage, attempt, attempt.ids[attempt.cursor]);
   const checked = Boolean(attempt.checked[question.id]);
   const correct = outcome(attempt, question) === "correct";
-  const count = Object.keys(attempt.answers).length;
+  const count = attempt.ids.filter(id => attempt.checked[id]).length;
   main.innerHTML = `<div class="stack">
     <div class="row">
       <button class="btn" data-action="home">← Semua paket</button>
       <span class="muted small">${count}/${attempt.ids.length} terjawab</span>
     </div>
     <div class="quiz-layout">
+    <div class="stack">
     <section class="panel stack" aria-labelledby="questionTitle">
       <div class="row"><span class="muted small">${escapeHtml(currentPackage.title)} · Soal ${attempt.cursor + 1} dari ${attempt.ids.length}</span>
         <button class="btn" data-action="flag" aria-pressed="${Boolean(attempt.flagged[question.id])}" aria-label="Tandai ragu">${attempt.flagged[question.id] ? "★ Ditandai ragu" : "☆ Tandai ragu"}</button>
@@ -351,27 +293,38 @@ function renderQuiz() {
       <fieldset aria-labelledby="questionTitle" ${checked ? "disabled" : ""}>
         ${question.options.map((option, index) => renderOption(attempt, question, option, index, checked)).join("")}
       </fieldset>
-      ${checked ? "" : `<div><button class="btn primary" id="checkAnswer" data-action="check" ${attempt.answers[question.id] === undefined ? "disabled" : ""}>Cek jawaban</button></div>`}
-      <div class="row">
-        <button class="btn" data-action="previous" ${attempt.cursor === 0 ? "disabled" : ""}>← Sebelumnya</button>
-        ${attempt.cursor < attempt.ids.length - 1 ? '<button class="btn" data-action="next">Berikutnya →</button>' : ""}
-      </div>
     </section>
+    ${!checked ? `<div class="panel row question-actions">
+      <button class="btn" data-action="previous" ${attempt.cursor === 0 ? "disabled" : ""}>← Sebelumnya</button>
+      <button class="btn primary" id="checkAnswer" data-action="check" ${attempt.answers[question.id] === undefined ? "disabled" : ""}>Simpan jawaban</button>
+      ${attempt.cursor < attempt.ids.length - 1 ? '<button class="btn" data-action="next" disabled>Selanjutnya →</button>' : ""}
+    </div>` : ""}
     <aside class="panel stack" aria-labelledby="explanationTitle">
       <h2 id="explanationTitle">Pembahasan jawaban</h2>
       ${checked ? `<div class="feedback ${correct ? "good" : "bad"}" id="feedback" tabindex="-1"><strong>${correct ? "Benar" : "Salah"} · Kunci ${letters[question.answer]}</strong></div>
-        ${renderExplanations(question)}` : '<p class="muted">Cek jawaban untuk melihat alasan tiap opsi.</p>'}
+        ${renderExplanations(question)}` : '<p class="muted">Simpan jawaban untuk melihat kunci dan alasan tiap opsi.</p>'}
     </aside>
+    ${checked ? `<div class="panel row question-actions">
+      <button class="btn" data-action="previous" ${attempt.cursor === 0 ? "disabled" : ""}>← Sebelumnya</button>
+      <span class="muted small">Jawaban tersimpan</span>
+      ${attempt.cursor < attempt.ids.length - 1 ? '<button class="btn primary" data-action="next">Selanjutnya →</button>' : '<button class="btn primary" data-action="finish">Lihat hasil</button>'}
+    </div>` : ""}
     </div>
-    <div class="panel row">
+    <aside class="panel stack number-panel" aria-labelledby="numbersTitle">
+      <h2 id="numbersTitle">Nomor soal</h2>
       <nav class="jump" aria-label="Nomor soal">${attempt.ids.map((id, index) => {
-        const status = attempt.flagged[id] ? "Ditandai ragu" : attempt.answers[id] === undefined ? "Kosong" : "Terjawab";
-        const style = attempt.flagged[id] ? "warning" : attempt.answers[id] === undefined ? "" : "nav-current";
-        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""}>${index + 1}</button>`;
+        const status = attempt.flagged[id] ? "Ditandai ragu" : attempt.checked[id] ? "Tersimpan" : "Belum tersimpan";
+        const style = attempt.flagged[id] ? "warning" : attempt.checked[id] ? "nav-current" : "";
+        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
       }).join("")}</nav>
       <button class="btn" data-action="finish">Akhiri latihan</button>
+    </aside>
     </div>
   </div>`;
+  const navigation = main.querySelector(".jump");
+  const current = navigation.querySelector('[aria-current="step"]');
+  const position = current.getBoundingClientRect().top - navigation.getBoundingClientRect().top;
+  if (position + current.offsetHeight > navigation.clientHeight) navigation.scrollTop = position;
 }
 
 function renderOption(attempt, question, option, index, checked) {
@@ -443,12 +396,15 @@ function renderReview(result, question) {
 }
 
 function renderExplanations(question) {
+  const source = question.sourceUrl
+    ? `<p class="small"><a href="${escapeHtml(question.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(question.source || "Buka rujukan")}</a></p>`
+    : "";
   return `${question.explanation ? `<p>${escapeHtml(question.explanation)}</p>` : ""}
     <ol class="explanations">${question.options.map((option, index) => {
       const correct = index === question.answer;
       return `<li class="${correct ? "good" : "bad"}"><strong>${letters[index]}. ${escapeHtml(option)} · ${correct ? "Benar" : "Salah"}</strong>
         <div>${escapeHtml(question.optionExplanations?.[index] ?? "")}</div></li>`;
-    }).join("")}</ol>`;
+    }).join("")}</ol>${source}`;
 }
 
 function openProfile() {
@@ -472,7 +428,6 @@ async function loadBank() {
     const data = await response.json();
     if (request !== bankRequest) return;
     bankPackages = data.packages;
-    demoChanges = data.demoChanges;
     bankStatus = "ready";
   } catch {
     if (request !== bankRequest) return;
@@ -494,25 +449,12 @@ function renderAdmin() {
           <label>Topik <span class="muted small">(opsional)</span><input name="topic" maxlength="120"></label>
         </div>
         <label>Kunci admin<input name="adminKey" type="password" autocomplete="off" required></label>
-        <label>Cara menambah<select name="mode" id="adminMode">
-          <option value="manual">Tulis satu soal</option>
-          <option value="import">Impor CSV atau XLSX</option>
-        </select></label>
-        <fieldset class="stack" id="manualFields">
-          <label>Soal<textarea name="soal" required maxlength="6000"></textarea></label>
-          ${letters.map(letter => `<div class="admin-options">
-            <label>Opsi ${letter}<input name="${letter.toLowerCase()}" maxlength="2500" required></label>
-            <label>Alasan opsi ${letter}<textarea name="bahas_${letter.toLowerCase()}" maxlength="2500" required></textarea></label>
-          </div>`).join("")}
-          <label>Kunci<select name="kunci" required><option value="">Pilih kunci</option>${letters.map(letter => `<option>${letter}</option>`).join("")}</select></label>
-          <label>Pembahasan umum <span class="muted small">(opsional)</span><textarea name="pembahasan" maxlength="6000"></textarea></label>
-        </fieldset>
-        <fieldset class="stack" id="importFields" hidden disabled>
-          <label>File soal<input name="file" type="file" accept=".csv,.xlsx" required></label>
-          <p class="muted small">CSV atau lembar pertama XLSX. Batas per file 500 soal dan 2 MB. Gunakan kolom pada template. Pembahasan umum boleh kosong.</p>
-          <div><a class="btn" href="/template-bank-soal.csv" download="template-bank-soal.csv">Unduh template CSV</a></div>
-        </fieldset>
-        <div class="actions"><button type="submit" class="btn primary">Terbitkan soal</button></div>
+        <label>File Excel<input name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
+        <p class="muted small">Isi lembar pertama sesuai template. Batas per file 500 soal dan 2 MB.</p>
+        <div class="actions">
+          <a class="btn" href="/template-bank-soal.xlsx" download="template-bank-soal.xlsx">Unduh template Excel</a>
+          <button type="submit" class="btn primary">Unggah dan terbitkan</button>
+        </div>
         <p id="importStatus" role="status" tabindex="-1"></p>
       </form>
     </section>
@@ -558,10 +500,7 @@ async function sendAdminRequest(form, payload, button) {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.message || "Impor gagal.");
-    if (!result.removed) {
-      form.reset();
-      updateAdminMode();
-    }
+    if (!result.removed) form.reset();
     status.className = "feedback good";
     status.textContent = result.removed ? "Soal berhasil dihapus." : result.duplicate
       ? "Soal yang sama sudah tersimpan di paket ini."
@@ -578,15 +517,6 @@ async function sendAdminRequest(form, payload, button) {
   } finally {
     button.disabled = false;
     status.focus();
-  }
-}
-
-function updateAdminMode() {
-  const importing = main.querySelector("#adminMode").value === "import";
-  for (const [selector, hidden] of [["#manualFields", importing], ["#importFields", !importing]]) {
-    const fieldset = main.querySelector(selector);
-    fieldset.hidden = hidden;
-    fieldset.disabled = hidden;
   }
 }
 
@@ -650,7 +580,6 @@ document.querySelector("#profileForm").addEventListener("submit", event => {
 
 main.addEventListener("change", event => {
   if (event.target.id === "adminTarget") return updatePackageFields(event.target);
-  if (event.target.id === "adminMode") return updateAdminMode();
   if (event.target.name !== "answer") return;
   const attempt = record().attempt;
   attempt.answers[attempt.ids[attempt.cursor]] = Number(event.target.value);
@@ -663,6 +592,9 @@ main.addEventListener("change", event => {
 finishDialog.addEventListener("close", () => {
   if (finishDialog.returnValue !== "finish" || page !== "quiz") return;
   const saved = record();
+  for (const id of saved.attempt.ids) {
+    if (!saved.attempt.checked[id]) delete saved.attempt.answers[id];
+  }
   saved.result = saved.attempt;
   delete saved.attempt;
   filter = "all";
@@ -693,24 +625,24 @@ main.addEventListener("click", event => {
   const attempt = record().attempt;
   const questionId = attempt.ids[attempt.cursor];
   if (action === "previous") return moveTo(attempt.cursor - 1);
-  if (action === "next") return moveTo(attempt.cursor + 1);
-  if (action === "jump") return moveTo(Number(index));
+  if (action === "next" && attempt.checked[questionId] && attempt.cursor < attempt.ids.length - 1) return moveTo(attempt.cursor + 1);
+  if (action === "jump" && canJump(attempt, Number(index))) return moveTo(Number(index));
   if (action === "flag") {
     attempt.flagged[questionId] = !attempt.flagged[questionId];
     save();
     render();
     main.querySelector('[data-action="flag"]').focus();
   }
-  if (action === "check") {
+  if (action === "check" && attempt.answers[questionId] !== undefined && !attempt.checked[questionId]) {
     attempt.checked[questionId] = true;
     save();
     render();
     main.querySelector("#feedback").focus();
   }
   if (action === "finish") {
-    const blanks = attempt.ids.length - Object.keys(attempt.answers).length;
+    const blanks = attempt.ids.filter(id => !attempt.checked[id]).length;
     document.querySelector("#finishNote").textContent = blanks
-      ? `Ada ${blanks} soal yang masih kosong. Lihat hasil sekarang?`
+      ? `Ada ${blanks} jawaban yang belum disimpan dan akan dihitung kosong. Lihat hasil sekarang?`
       : "Semua soal sudah terjawab. Lihat hasil sekarang?";
     finishDialog.returnValue = "";
     finishDialog.showModal();

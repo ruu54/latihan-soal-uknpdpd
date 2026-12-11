@@ -11,9 +11,9 @@
 
 1. Buka **Admin** di bagian bawah homepage.
 2. Pilih **Buat paket baru** atau pilih paket yang sudah ada. Masukkan kunci admin.
-3. Tulis satu soal atau gunakan template CSV maupun lembar pertama file XLSX. Tulis kunci sebagai huruf A–E dan isi alasan untuk setiap opsi. Pembahasan umum boleh kosong.
-4. Tekan **Terbitkan soal**. Perubahan muncul saat homepage dibuka atau dimuat ulang. Mengulangi impor yang sama tidak menambah baris lagi.
+3. Unggah file Excel .xlsx yang mengikuti template. Isi lembar pertama dengan kunci A–E dan alasan untuk tiap opsi. Pembahasan umum boleh kosong.
+4. Tekan **Unggah dan terbitkan**. Perubahan muncul saat homepage dibuka atau dimuat ulang. Mengulangi impor yang sama tidak menambah baris lagi.
 5. Untuk menghapus soal, pilih paketnya dan tekan **Hapus** di samping soal. Hasil yang sudah tersimpan dapat tetap menampilkan pembahasan sebelumnya.
 
-Paket 1–3 bawaan berisi materi dummy. Progres peserta tetap menggunakan penyimpanan browser berdasarkan username.
+Progres peserta tersimpan di browser berdasarkan username.
 

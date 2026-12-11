@@ -9,7 +9,7 @@
       "use": "@vercel/static"
     },
     {
-      "src": "template-bank-soal.csv",
+      "src": "template-bank-soal.xlsx",
       "use": "@vercel/static"
     }
   ],
@@ -26,8 +26,8 @@
       "src": "/"
     },
     {
-      "dest": "/template-bank-soal.csv",
-      "src": "/template-bank-soal.csv"
+      "dest": "/template-bank-soal.xlsx",
+      "src": "/template-bank-soal.xlsx"
     }
   ]
 }
