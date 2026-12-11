@@ -1,0 +1,33 @@
+{
+  "builds": [
+    {
+      "src": "api-bank.mjs",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "index.html",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "template-bank-soal.csv",
+      "use": "@vercel/static"
+    }
+  ],
+  "regions": [
+    "sin1"
+  ],
+  "routes": [
+    {
+      "dest": "/api-bank.mjs",
+      "src": "/api/bank"
+    },
+    {
+      "dest": "/index.html",
+      "src": "/"
+    },
+    {
+      "dest": "/template-bank-soal.csv",
+      "src": "/template-bank-soal.csv"
+    }
+  ]
+}

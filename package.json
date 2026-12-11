@@ -1,0 +1,11 @@
+{
+  "name": "latihan-soal-uknpdpd",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/blob": "^2.2.0",
+    "csv-parse": "^6.1.0",
+    "exceljs": "^4.4.0"
+  }
+}
