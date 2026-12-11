@@ -115,15 +115,25 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 <main class="wrap" id="main"></main>
 <footer class="wrap footer"><a class="admin-entry" href="#admin" id="adminLink" aria-label="Masuk admin — Admin only" title="Masuk admin"><img class="admin-avatar" src="/admin-cat.png" alt="" width="90" height="90" loading="lazy" decoding="async"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg><span class="admin-entry-label">Admin only</span></a><p class="footer-credit">by Roodey</p></footer>
 <dialog id="profileDialog" aria-labelledby="profileTitle">
-  <form class="stack" id="profileForm">
-    <h2 id="profileTitle">Masuk dengan username</h2>
-    <p class="muted small">Progres tiap username tersimpan di browser ini.</p>
-    <label>Username<input id="username" required maxlength="30" autocomplete="username" placeholder="Tulis username kamu"></label>
-    <div class="actions">
-      <button class="btn primary" type="submit">Masuk</button>
-      <button class="btn" type="button" id="cancelProfile">Batal</button>
+  <div class="stack">
+    <h2 id="profileTitle">Masuk ke Aku PeDe</h2>
+    <div class="actions" id="accountModes" aria-label="Cara masuk">
+      <button type="button" class="btn filter" data-account-mode="login">Masuk</button>
+      <button type="button" class="btn filter" data-account-mode="register">Daftar</button>
+      <button type="button" class="btn filter" data-account-mode="guest">Tamu</button>
     </div>
-  </form>
+    <form class="stack" id="profileForm">
+      <label id="accountName">Username<input id="username" name="username" minlength="3" maxlength="30" autocomplete="username"></label>
+      <label id="accountPassword">Password<input name="password" type="password" minlength="8" maxlength="128"></label>
+      <label id="accountCode" hidden>Kode masuk aplikasi<input name="code" type="password" maxlength="64" autocomplete="off"></label>
+      <div class="actions"><button class="btn primary" type="submit">Masuk</button></div>
+    </form>
+    <div class="actions">
+      <button class="btn" id="accountLogout" type="button" hidden>Keluar</button>
+      <button class="btn" id="cancelProfile" type="button">Tutup</button>
+    </div>
+    <p class="muted small" id="accountStatus" role="status"></p>
+  </div>
 </dialog>
 <dialog id="finishDialog" aria-labelledby="finishTitle">
   <form method="dialog" class="stack">
@@ -157,21 +167,26 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 let bankPackages = [];
 let bankStatus = "loading";
 let bankRequest = 0;
-const storageKey = "ruang-soal-v1";
+const guestStorageKey = "aku-pede-guest-v1";
 const letters = ["A", "B", "C", "D", "E"];
 const main = document.querySelector("#main");
 const profileDialog = document.querySelector("#profileDialog");
 const finishDialog = document.querySelector("#finishDialog");
 const usernameInput = document.querySelector("#username");
+const profileForm = document.querySelector("#profileForm");
+const accountStatus = document.querySelector("#accountStatus");
 let canPersist = true;
-let state = { active: null, profiles: {} };
-try {
-  state = JSON.parse(localStorage.getItem(storageKey)) || state;
-} catch {
-  canPersist = false;
-}
+let account;
+let accountReady = false;
+let accountConfigured = false;
+let hasAdmin = false;
+let accountMode = "login";
+let syncMessage = "";
+const pendingSync = new Map();
+let syncTimer;
+let syncTask;
 let page = "home";
-let adminKey = "";
+const canManage = () => ["admin", "moderator"].includes(account?.role);
 let editorQuestion;
 let adminPackageId = "";
 let currentPackage;
@@ -179,16 +194,97 @@ let pendingPackage;
 let filter = "all";
 
 function save() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(state));
-    canPersist = true;
-  } catch {
-    canPersist = false;
+  if (account?.kind === "guest") {
+    try {
+      sessionStorage.setItem(guestStorageKey, JSON.stringify(account.packages));
+      canPersist = true;
+    } catch { canPersist = false; }
+    return;
+  }
+  if (account?.kind !== "user" || !currentPackage) return;
+  pendingSync.set(currentPackage.id, record());
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushProgress, 650);
+}
+
+function profile() { return account; }
+
+async function accountRequest(payload, bootstrapKey) {
+  const options = payload ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : {};
+  if (payload?.action === "progress" && options.body.length < 55000) options.keepalive = true;
+  if (bootstrapKey) options.headers.Authorization = "Bearer " + bootstrapKey;
+  const response = await fetch("/api/bank?account=1", options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    throw Object.assign(new Error(data?.message ?? "Layanan akun belum tersedia. Coba lagi."), { status: response.status });
+  }
+  return data;
+}
+
+function compactAttempt(attempt) {
+  if (!attempt) return undefined;
+  const { ids, cursor, answers, checked, flagged } = attempt;
+  return { ids, cursor, answers, checked, flagged };
+}
+
+function showSyncMessage(message) {
+  syncMessage = message;
+  const status = main.querySelector("#cloudStatus");
+  if (status) {
+    status.hidden = !message;
+    status.querySelector("span").textContent = message;
   }
 }
 
-function profile() {
-  return state.profiles[state.active];
+function flushProgress() {
+  if (syncTask) return syncTask;
+  if (!pendingSync.size || account?.kind !== "user") return Promise.resolve(true);
+  const owner = account;
+  syncTask = (async () => {
+    while (pendingSync.size && owner === account) {
+      const [packageId, record] = pendingSync.entries().next().value;
+      pendingSync.delete(packageId);
+      try {
+        const data = await accountRequest({ action: "progress", username: owner.name, packageId, version: record.version,
+          record: { attempt: compactAttempt(record.attempt), result: compactAttempt(record.result), history: record.history ?? [] } });
+        record.version = data.version;
+      } catch (error) {
+        if (owner === account && !pendingSync.has(packageId)) pendingSync.set(packageId, record);
+        showSyncMessage(error.message + (error.status === 409 ? "" : " Progres belum tersimpan ke cloud."));
+        return false;
+      }
+    }
+    showSyncMessage("");
+    return true;
+  })().finally(() => { syncTask = undefined; });
+  return syncTask;
+}
+
+function applyAccount(data) {
+  if (!data.kind) {
+    account = undefined;
+    return;
+  }
+  let packages = data.packages ?? {};
+  if (data.kind === "guest") {
+    try { packages = JSON.parse(sessionStorage.getItem(guestStorageKey)) ?? {}; } catch { packages = {}; }
+  }
+  account = { kind: data.kind, role: data.role, name: data.kind === "guest" ? "Tamu" : data.name, packages };
+}
+
+async function restoreAccount() {
+  try {
+    const data = await accountRequest();
+    accountConfigured = data.configured;
+    hasAdmin = data.hasAdmin;
+    applyAccount(data);
+  } catch (error) {
+    accountStatus.textContent = error.message;
+  } finally {
+    accountReady = true;
+    syncRoute();
+  }
+  if (account) await loadBank();
 }
 
 function record() {
@@ -224,7 +320,7 @@ function go(nextPage) {
 
 function render() {
   const profileButton = document.querySelector("#profileButton");
-  profileButton.textContent = profile() ? profile().name + " · Ganti" : "Masuk";
+  profileButton.textContent = profile() ? profile().name + " · Akun" : "Masuk";
   profileButton.title = profileButton.textContent;
   if (page === "home") renderHome();
   if (page === "practice") renderPractice();
@@ -232,6 +328,9 @@ function render() {
   if (page === "result") renderResult();
   if (page === "admin") renderAdmin();
   if (page === "question-editor") renderQuestionEditor();
+  if (account?.kind === "user") {
+    main.insertAdjacentHTML("afterbegin", `<p id="cloudStatus" class="feedback warning" role="status" ${syncMessage ? "" : "hidden"}><span>${escapeHtml(syncMessage)}</span> <button class="btn" data-action="retry-sync">Coba simpan lagi</button></p>`);
+  }
   if (!canPersist) {
     main.insertAdjacentHTML("afterbegin", '<p class="feedback warning" role="status">Penyimpanan browser tidak tersedia. Progres hanya bertahan selama halaman ini terbuka.</p>');
   }
@@ -258,6 +357,13 @@ function renderHome() {
 }
 
 function renderPractice() {
+  if (!account) {
+    main.innerHTML = `<div class="narrow stack"><div><a class="btn" href="#">← Dashboard</a></div>
+      <section class="panel stack"><h1 class="question-title" tabindex="-1">Paket Latihan Soal</h1>
+      <p>${accountReady ? "Masuk, daftar, atau lanjut sebagai tamu untuk membuka paket latihan." : "Memeriksa sesi…"}</p>
+      ${accountReady ? '<div><button class="btn primary" data-action="open-account">Masuk atau daftar</button></div>' : ""}</section></div>`;
+    return;
+  }
   main.innerHTML = `
     <a class="btn" href="#">← Dashboard</a>
     <section aria-labelledby="packageTitle">
@@ -266,11 +372,22 @@ function renderPractice() {
       ${bankStatus === "loading" ? '<p class="muted" role="status">Memuat paket soal…</p>' : ""}
       ${bankStatus === "ready" && !availablePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
       <div class="grid">${availablePackages().map((item, index) => packageCard(item, index)).join("")}</div>
-    </section>`;
+    </section>
+    ${renderHistory()}`;
+}
+
+function renderHistory() {
+  if (account?.kind !== "user") return "";
+  const history = availablePackages().flatMap(pack => (account.packages[pack.id]?.history ?? []).map(item => ({ ...item, title: pack.title })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!history.length) return "";
+  return `<details class="panel section-title"><summary>Riwayat latihan</summary><ul>${history.map(item =>
+    `<li>${escapeHtml(item.title)} · ${Math.round(item.correct / item.total * 100)}/100 · ${escapeHtml(new Date(item.date).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }))}</li>`).join("")}</ul></details>`;
 }
 
 function packageCard(item, index) {
   const saved = profile()?.packages[item.id];
+  if (saved) reconcileProgress(item, saved);
   const answered = saved?.attempt ? Object.keys(saved.attempt.answers).length : 0;
   let status = `${item.questions.length} soal`;
   if (saved?.attempt) status += ` · ${answered}/${saved.attempt.ids.length} terjawab`;
@@ -294,6 +411,7 @@ function openPackage(id) {
   currentPackage = availablePackages().find(item => item.id === id);
   if (!currentPackage) return go("practice");
   const saved = record();
+  if (saved) reconcileProgress(currentPackage, saved);
   if (saved?.attempt) {
     saved.attempt.questions ??= saved.attempt.ids.map(questionId => questionById(currentPackage, saved.attempt, questionId));
     return go("quiz");
@@ -302,7 +420,7 @@ function openPackage(id) {
     filter = "all";
     return go("result");
   }
-  profile().packages[id] = {};
+  profile().packages[id] ??= {};
   startAttempt(currentPackage.questions.map(question => question.id));
 }
 
@@ -311,6 +429,25 @@ function startAttempt(ids) {
   record().attempt = createAttempt(ids.map(id => currentPackage.questions.find(question => question.id === id)));
   save();
   go("quiz");
+}
+
+function reconcileProgress(pack, saved) {
+  for (const kind of ["attempt", "result"]) {
+    const attempt = saved[kind];
+    if (!attempt || attempt.questions) continue;
+    const valid = new Set(pack.questions.map(question => question.id));
+    const ids = attempt.ids.filter(id => valid.has(id));
+    if (ids.length === attempt.ids.length) continue;
+    if (!ids.length) {
+      delete saved[kind];
+      continue;
+    }
+    attempt.cursor = Math.max(0, ids.indexOf(attempt.ids[attempt.cursor]));
+    attempt.ids = ids;
+    for (const field of ["answers", "checked", "flagged"]) {
+      for (const id of Object.keys(attempt[field])) if (!valid.has(id)) delete attempt[field][id];
+    }
+  }
 }
 
 function questionById(pack, attempt, id) {
@@ -494,9 +631,8 @@ function openReport(id) {
   reportDialog.showModal();
 }
 
-async function reportRequest(payload, key) {
+async function reportRequest(payload) {
   const headers = { "Content-Type": "application/json" };
-  if (key) headers.Authorization = "Bearer " + key;
   const response = await fetch("/api/bank", { method: "POST", headers, body: JSON.stringify(payload) });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.message || "Laporan belum bisa diproses. Coba lagi.");
@@ -538,11 +674,34 @@ function renderExplanations(question) {
     }).join("")}</ol>${renderImage(question.explanationImage, "pembahasan")}${source}`;
 }
 
+function selectAccountMode(mode) {
+  accountMode = mode;
+  for (const button of document.querySelectorAll("[data-account-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.accountMode === mode));
+  }
+  for (const [selector, name, needed] of [
+    ["#accountName", "username", mode !== "guest"], ["#accountPassword", "password", mode !== "guest"],
+    ["#accountCode", "code", mode !== "login"]
+  ]) {
+    document.querySelector(selector).hidden = !needed;
+    profileForm.elements[name].disabled = !needed;
+    profileForm.elements[name].required = needed;
+  }
+  profileForm.elements.password.autocomplete = mode === "register" ? "new-password" : "current-password";
+  profileForm.querySelector('[type="submit"]').textContent = {login:"Masuk",register:"Daftar",guest:"Masuk sebagai tamu"}[mode];
+  accountStatus.textContent = mode !== "login" && !accountConfigured ? "Kode masuk harus disetel oleh admin." : "";
+}
+
 function openProfile() {
-  usernameInput.value = profile()?.name ?? "";
-  usernameInput.setCustomValidity("");
-  profileDialog.showModal();
-  usernameInput.select();
+  if (!accountReady) return;
+  profileForm.reset();
+  profileForm.hidden = Boolean(account);
+  document.querySelector("#accountModes").hidden = Boolean(account);
+  document.querySelector("#accountLogout").hidden = !account;
+  document.querySelector("#profileTitle").textContent = account ? account.name : "Masuk ke Aku PeDe";
+  selectAccountMode("login");
+  if (account) accountStatus.textContent = account.kind === "user" ? "Progres akun tersimpan di cloud." : "Progres tamu tersimpan di tab ini.";
+  if (!profileDialog.open) profileDialog.showModal();
 }
 
 function moveTo(index) {
@@ -569,31 +728,54 @@ async function loadBank() {
 }
 
 function renderAdmin() {
-  if (!adminKey) {
+  if (!canManage()) {
     main.innerHTML = `<div class="narrow stack">
-      <div><button class="btn" data-action="packages">← Semua paket</button></div>
+      <div><a class="btn" href="#">← Dashboard</a></div>
       <section class="panel stack" aria-labelledby="adminTitle">
-        <h1 id="adminTitle" class="question-title" tabindex="-1">Masuk admin</h1>
-        <form class="admin-form stack" id="adminLogin">
-          <label>Password admin<input name="password" type="password" autocomplete="current-password" required></label>
-          <div><button type="submit" class="btn primary">Masuk</button></div>
-          <p id="adminLoginStatus" role="status"></p>
-        </form>
+        <h1 id="adminTitle" class="question-title" tabindex="-1">Pengelolaan soal</h1>
+        ${!accountReady ? '<p>Memeriksa sesi…</p>' : !hasAdmin ? `<form class="admin-form stack" id="adminSetup">
+          <p>Buat akun admin pertama untuk menggantikan login admin lama.</p>
+          <label>Kunci admin lama<input name="oldKey" type="password" autocomplete="off" required></label>
+          <label>Username admin<input name="username" minlength="3" maxlength="30" autocomplete="username" required></label>
+          <label>Password akun admin<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+          <div><button type="submit" class="btn primary">Buat akun admin</button></div>
+          <p role="status"></p>
+        </form>` : account ? '<p>Akun ini tidak punya akses pengelolaan soal.</p>' :
+          '<p>Masuk dengan akun admin atau moderator untuk mengelola soal.</p><div><button class="btn primary" data-action="open-account">Masuk</button></div>'}
       </section>
     </div>`;
     return;
   }
+  const isAdmin = account.role === "admin";
   main.innerHTML = `<div class="narrow stack">
     <div><button class="btn" data-action="packages">← Semua paket</button></div>
     <section class="panel stack" aria-labelledby="adminTitle">
       <h1 id="adminTitle" class="question-title" tabindex="-1">Kelola bank soal</h1>
       <div class="actions" role="group" aria-label="Bagian admin">
         <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
-        <button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>
-        <button type="button" class="btn" data-action="admin-logout">Keluar admin</button>
+        ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>' : ""}
       </div>
+      ${isAdmin ? `<details>
+        <summary>Kode masuk aplikasi</summary>
+        <form class="admin-form stack" id="accessSettings">
+          <label>Kode baru<input name="code" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label>
+          <p class="muted small">Kode dipakai untuk pendaftaran dan setiap sesi tamu baru.</p>
+          <div><button class="btn" type="submit">Simpan kode akses</button></div>
+          <p role="status" id="accessStatus"></p>
+        </form>
+      </details>
+      <details>
+        <summary>Kelola moderator</summary>
+        <form class="admin-form stack" id="roleSettings">
+          <label>Username terdaftar<input name="username" maxlength="30" required></label>
+          <label>Peran<select name="role"><option value="moderator">Moderator</option><option value="member">Member</option></select></label>
+          <div><button class="btn" type="submit">Simpan peran</button></div>
+          <p role="status"></p>
+        </form>
+      </details>` : ""}
       <form class="admin-form stack" id="importForm">
         <label>Paket tujuan<select name="target" id="adminTarget"></select></label>
+        <div ${isAdmin ? "" : "hidden"}>
         <div class="stack" id="newPackageFields">
           <label>Nama paket<input name="title" maxlength="100" required></label>
           <label>Topik <span class="muted small">(opsional)</span><input name="topic" maxlength="120"></label>
@@ -603,6 +785,7 @@ function renderAdmin() {
         <div class="actions">
           <a class="btn" href="/template-bank-soal.xlsx" download="template-bank-soal.xlsx">Unduh template Excel</a>
           <button type="submit" class="btn primary">Unggah dan terbitkan</button>
+        </div>
         </div>
         <p id="importStatus" role="status" tabindex="-1"></p>
       </form>
@@ -642,7 +825,7 @@ async function loadReports(panel, cursor) {
   more.disabled = true;
   status.textContent = "Memuat laporan…";
   try {
-    const data = await reportRequest({ action: "report-list", cursor }, adminKey);
+    const data = await reportRequest({ action: "report-list", cursor });
     if (!cursor) list.replaceChildren();
     list.insertAdjacentHTML("beforeend", data.reports.map(renderReportCard).join(""));
     more.hidden = !data.cursor;
@@ -683,7 +866,7 @@ async function saveReportStatus(button, id) {
   button.disabled = true;
   status.textContent = "Menyimpan status…";
   try {
-    const result = await reportRequest({ action: "report-status", id, status: card.querySelector("select").value }, adminKey);
+    const result = await reportRequest({ action: "report-status", id, status: card.querySelector("select").value });
     card.querySelector("[data-report-status]").textContent = result.status;
     status.textContent = "Status tersimpan.";
   } catch (error) {
@@ -697,7 +880,7 @@ function updateAdminTargets() {
   const target = main.querySelector("#adminTarget");
   if (!target) return;
   const previous = target.value || adminPackageId;
-  target.replaceChildren(new Option("Buat paket baru", ""));
+  target.replaceChildren(new Option(account.role === "admin" ? "Buat paket baru" : "Pilih paket", ""));
   const packages = availablePackages();
   for (const pack of packages) target.add(new Option(pack.title, pack.id));
   if (packages.some(pack => pack.id === previous)) target.value = previous;
@@ -706,11 +889,11 @@ function updateAdminTargets() {
 
 function updatePackageFields(target) {
   main.querySelector("#newPackageFields").hidden = Boolean(target.value);
-  target.form.elements.title.required = !target.value;
+  target.form.elements.title.required = account.role === "admin" && !target.value;
   const panel = main.querySelector("#manageQuestions");
   const pack = availablePackages().find(item => item.id === target.value);
   panel.hidden = !pack || target.form.hidden;
-  panel.innerHTML = pack ? `<h2>Kelola paket</h2>
+  panel.innerHTML = pack ? `${account.role === "admin" ? `<h2>Kelola paket</h2>
     <div class="admin-form stack">
       <label>Nama paket saat ini<input id="packageTitle" maxlength="100" required></label>
       <div class="actions">
@@ -718,17 +901,19 @@ function updatePackageFields(target) {
         <button type="button" class="btn danger" data-action="delete-package">Hapus paket</button>
       </div>
     </div>
+    ` : ""}
     <h2>Soal dalam paket</h2>
     ${pack.questions.length ? `<ol class="manage-list">${pack.questions.map((question, index) => `<li>
       <span>${index + 1}. ${escapeHtml(question.text)}</span>
       <button type="button" class="btn" data-action="edit-question" data-id="${escapeHtml(question.id)}" aria-label="Edit soal ${index + 1}">Edit</button>
     </li>`).join("")}</ol>` : '<p class="muted">Paket ini belum berisi soal.</p>'}` : "";
   adminPackageId = target.value;
-  if (pack) panel.querySelector("#packageTitle").value = pack.title;
+  const title = panel.querySelector("#packageTitle");
+  if (title) title.value = pack.title;
 }
 
 function openQuestionEditor(packageId, questionId) {
-  if (!adminKey) return;
+  if (!canManage()) return;
   const pack = availablePackages().find(item => item.id === packageId);
   const index = pack?.questions.findIndex(question => question.id === questionId) ?? -1;
   if (index < 0) return;
@@ -771,7 +956,7 @@ function renderQuestionEditor() {
         </fieldset>
         <div class="actions">
           <button class="btn primary" type="submit">Simpan perubahan</button>
-          <button class="btn danger" type="button" data-action="delete-question">Hapus soal</button>
+          ${account.role === "admin" ? '<button class="btn danger" type="button" data-action="delete-question">Hapus soal</button>' : ""}
         </div>
         <p id="editorStatus" role="status"></p>
       </form>
@@ -789,7 +974,7 @@ function updateEditorImageFields(form) {
 }
 
 async function saveQuestionEditor(form, deleting = false) {
-  if (!adminKey || !editorQuestion || form.dataset.busy) return;
+  if (!canManage() || !editorQuestion || form.dataset.busy || (deleting && account.role !== "admin")) return;
   const editing = editorQuestion;
   if (deleting && !window.confirm(`Hapus soal ${editing.number} dari paket “${editing.pack.title}” untuk semua pengguna?`)) return;
   const payload = deleting ? new FormData() : new FormData(form);
@@ -809,7 +994,7 @@ async function saveQuestionEditor(form, deleting = false) {
   status.textContent = deleting ? "Menghapus soal…" : "Menyimpan perubahan…";
   try {
     const response = await fetch("/api/bank", {
-      method: "POST", headers: { Authorization: "Bearer " + adminKey }, body: payload
+      method: "POST", body: payload
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !(deleting ? data?.removed : data?.edited)) {
@@ -833,14 +1018,13 @@ async function saveQuestionEditor(form, deleting = false) {
 
 async function sendAdminRequest(form, payload, button) {
   const status = form.querySelector("#importStatus");
-  const key = adminKey;
-  if (!key) return;
+  if (account?.role !== "admin") return;
   status.className = "muted";
   status.textContent = "Menyimpan perubahan…";
   button.disabled = true;
   try {
     const response = await fetch("/api/bank", {
-      method: "POST", headers: { Authorization: "Bearer " + key }, body: payload
+      method: "POST", body: payload
     });
     const body = await response.text();
     let result;
@@ -854,12 +1038,6 @@ async function sendAdminRequest(form, payload, button) {
         throw new Error("Versi situs untuk unggahan tidak tersedia (HTTP " + response.status + "). Buka ulang situs lalu coba lagi.");
       }
       throw new Error("Server tidak mengembalikan hasil unggahan (HTTP " + response.status + "). Coba lagi.");
-    }
-    if (response.status === 401 && key === adminKey && page === "admin") {
-      adminKey = "";
-      go("admin");
-      main.querySelector("#adminLoginStatus").textContent = "Masuk kembali untuk melanjutkan.";
-      return;
     }
     if (!response.ok) throw new Error(result?.message || "Impor gagal (HTTP " + response.status + ").");
     const imported = Number.isInteger(result?.count);
@@ -889,7 +1067,7 @@ async function sendAdminRequest(form, payload, button) {
 
 function changePackage(button, mode) {
   const form = main.querySelector("#importForm");
-  if (!adminKey || !form) return;
+  if (account?.role !== "admin" || !form) return;
   const pack = availablePackages().find(item => item.id === form.elements.target.value);
   if (!pack) return;
   const payload = new FormData();
@@ -906,46 +1084,53 @@ function changePackage(button, mode) {
   sendAdminRequest(form, payload, button);
 }
 
-async function loginAdmin(form) {
-  const button = form.querySelector("button[type=submit]");
-  const status = form.querySelector("#adminLoginStatus");
-  const key = form.elements.password.value.trim();
-  if (!key) {
-    status.textContent = "Isi password admin.";
-    return;
-  }
+async function submitAdminSetup(form) {
+  const button = form.querySelector("button");
+  const status = form.querySelector('[role="status"]');
   button.disabled = true;
-  status.textContent = "Memeriksa password…";
   try {
-    const response = await fetch("/api/bank", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "admin-login" })
-    });
-    const result = await response.json();
-    if (!response.ok || result.authenticated !== true) {
-      throw new Error(result.message || "Login admin belum berhasil.");
-    }
-    if (page !== "admin" || !form.isConnected) return;
-    adminKey = key;
-    form.reset();
+    const data = await accountRequest({ action: "bootstrap", username: form.elements.username.value,
+      password: form.elements.password.value }, form.elements.oldKey.value.trim());
+    hasAdmin = true;
+    applyAccount(data);
     go("admin");
+    await loadBank();
   } catch (error) {
-    status.textContent = error instanceof SyntaxError ? "Server belum bisa memeriksa password. Coba lagi." : error.message;
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveAccountRole(form) {
+  const button = form.querySelector("button");
+  const status = form.querySelector('[role="status"]');
+  button.disabled = true;
+  try {
+    await accountRequest({ action: "set-role", username: form.elements.username.value, role: form.elements.role.value });
+    status.textContent = "Peran akun tersimpan.";
+  } catch (error) {
+    status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
 }
 
 main.addEventListener("submit", event => {
+  if (event.target.id === "accessSettings") {
+    event.preventDefault();
+    saveAccessCode(event.target);
+    return;
+  }
   if (event.target.id === "questionEditor") {
     event.preventDefault();
     saveQuestionEditor(event.target);
     return;
   }
-  if (event.target.id === "adminLogin") {
+  if (event.target.id === "adminSetup" || event.target.id === "roleSettings") {
     event.preventDefault();
-    loginAdmin(event.target);
+    if (event.target.id === "adminSetup") submitAdminSetup(event.target);
+    else saveAccountRole(event.target);
     return;
   }
   if (event.target.id !== "importForm") return;
@@ -969,24 +1154,75 @@ document.querySelector("#profileButton").addEventListener("click", openProfile);
 document.querySelector("#homeButton").addEventListener("click", home);
 document.querySelector("#cancelProfile").addEventListener("click", () => profileDialog.close());
 profileDialog.addEventListener("close", () => { pendingPackage = undefined; });
-usernameInput.addEventListener("input", () => usernameInput.setCustomValidity(""));
-document.querySelector("#profileForm").addEventListener("submit", event => {
+for (const button of document.querySelectorAll("[data-account-mode]")) {
+  button.addEventListener("click", () => selectAccountMode(button.dataset.accountMode));
+}
+
+profileForm.addEventListener("submit", async event => {
   event.preventDefault();
-  const name = usernameInput.value.trim();
-  if (!name) {
-    usernameInput.setCustomValidity("Isi username kamu.");
-    usernameInput.reportValidity();
-    return;
+  const button = profileForm.querySelector('[type="submit"]');
+  const fields = Object.fromEntries(new FormData(profileForm));
+  button.disabled = true;
+  accountStatus.textContent = "Memeriksa…";
+  try {
+    const data = await accountRequest({ action: accountMode, ...fields });
+    const nextPackage = pendingPackage;
+    applyAccount(data);
+    profileDialog.close();
+    render();
+    await loadBank();
+    if (nextPackage) openPackage(nextPackage);
+  } catch (error) {
+    accountStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
-  const key = "user:" + name.normalize("NFKC").toLocaleLowerCase("id");
-  state.profiles[key] ??= { name, packages: {} };
-  state.active = key;
-  const nextPackage = pendingPackage;
-  pendingPackage = undefined;
-  save();
-  profileDialog.close();
-  if (nextPackage) openPackage(nextPackage);
-  else render();
+});
+
+document.querySelector("#accountLogout").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (!await flushProgress() && !window.confirm("Ada progres yang belum tersimpan. Tetap keluar?")) return;
+    await accountRequest({ action: "logout" });
+    if (account.kind === "guest") {
+      try { sessionStorage.removeItem(guestStorageKey); } catch {}
+    }
+    pendingSync.clear();
+    account = undefined;
+    ++bankRequest;
+    bankPackages = [];
+    bankStatus = "loading";
+    showSyncMessage("");
+    profileDialog.close();
+    if (page === "quiz" || page === "result") go("practice");
+    else if (page === "question-editor") go("admin");
+    else render();
+  } catch (error) {
+    accountStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function saveAccessCode(form) {
+  const button = form.querySelector("button");
+  const status = form.querySelector("#accessStatus");
+  button.disabled = true;
+  try {
+    await accountRequest({ action: "access-code", code: form.elements.code.value });
+    accountConfigured = true;
+    form.reset();
+    status.textContent = "Kode akses tersimpan.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushProgress();
 });
 
 main.addEventListener("change", event => {
@@ -1009,6 +1245,10 @@ finishDialog.addEventListener("close", () => {
   }
   saved.result = saved.attempt;
   delete saved.attempt;
+  if (account?.kind === "user") {
+    const totals = score(currentPackage, saved.result);
+    saved.history = [{ id: crypto.randomUUID(), date: new Date().toISOString(), correct: totals.correct, total: saved.result.ids.length }, ...(saved.history ?? [])].slice(0, 100);
+  }
   filter = "all";
   save();
   go("result");
@@ -1018,17 +1258,18 @@ main.addEventListener("click", event => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const { action, id, index } = button.dataset;
+  if (action === "open-account") return openProfile();
+  if (action === "retry-sync") return flushProgress();
   if (action === "packages") {
     if (location.hash !== "#latihan") location.hash = "latihan";
     else go("practice");
     return;
   }
-  if (action === "admin-logout") {
-    adminKey = "";
-    return go("admin");
-  }
   if (action === "report-question") return openReport(id);
-  if (action === "admin-bank" || action === "admin-reports") return showAdminSection(action === "admin-reports");
+  if (action === "admin-bank" || action === "admin-reports") {
+    if (account?.role === "admin") showAdminSection(action === "admin-reports");
+    return;
+  }
   if (action === "reload-reports" || action === "more-reports") return loadReports(main.querySelector("#reportPanel"), button.dataset.cursor);
   if (action === "save-report") return saveReportStatus(button, id);
   if (action === "reload-bank") return loadBank();
@@ -1080,7 +1321,7 @@ main.addEventListener("click", event => {
 });
 
 syncRoute();
-loadBank();
+restoreAccount();
 </script>
 </body>
 </html>

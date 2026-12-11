@@ -1,3 +1,4 @@
+import { accountRole, getSession, handleAccount } from "./accounts.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { get, head, list, put } from "@vercel/blob";
 import ExcelJS from "exceljs";
@@ -5,7 +6,6 @@ import { collectBank, InputError, parseRows, prefix, prepareImport, preparePacka
 
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const maximumUpload = 2 * 1024 * 1024;
-const minimumAdminKeyLength = 12;
 
 function reply(data, status = 200) {
   return Response.json(data, { status, headers: responseHeaders });
@@ -181,7 +181,9 @@ async function handleReport(action, data) {
 
 export default {
   async fetch(request) {
+    if (new URL(request.url).searchParams.has("account")) return handleAccount(request, authorized);
     if (!["GET", "POST"].includes(request.method)) return reply({ message: "Metode tidak didukung." }, 405);
+    let role;
     if (request.method === "POST") {
       const isJson = request.headers.get("content-type")?.startsWith("application/json");
       let data;
@@ -206,22 +208,22 @@ export default {
         } catch {
           return reply({ message: "Data tidak valid." }, 400);
         }
-        if (data?.action === "report-create") return handleReport(data.action, data);
+        if (data?.action === "report-create") {
+          if (!getSession(request)) return reply({ message: "Masuk untuk melaporkan soal." }, 401);
+          return handleReport(data.action, data);
+        }
       }
-      const expected = process.env.ADMIN_KEY?.trim();
-      if (!expected || expected.length < minimumAdminKeyLength) {
-        return reply({ message: "Kunci Admin belum disetel. Atur ADMIN_KEY minimal 12 karakter di Vercel." }, 503);
-      }
-      if (!authorized(request, expected)) return reply({ message: "Password admin tidak valid." }, 401);
+      role = await accountRole(request).catch(() => null);
+      if (role !== "admin" && role !== "moderator") return reply({ message: "Akses pengelolaan soal diperlukan." }, 403);
       if (isJson) {
-        if (data?.action === "admin-login") return reply({ authenticated: true });
-        if (data?.action === "report-list" || data?.action === "report-status") return handleReport(data.action, data);
-        return reply({ message: "Aksi admin tidak didukung." }, 400);
+        if (role === "admin" && (data?.action === "report-list" || data?.action === "report-status")) return handleReport(data.action, data);
+        return reply({ message: "Aksi tidak diizinkan." }, 403);
       }
     }
     if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan bank soal belum terhubung." }, 503);
     try {
       if (request.method === "GET") {
+        if (!getSession(request)) return reply({ message: "Masuk untuk melihat paket latihan." }, 401);
         return reply(await fetchBank());
       }
       if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
@@ -241,6 +243,7 @@ export default {
         await writeImport(item);
         return reply({ id: item.packId, edited: true });
       }
+      if (role !== "admin") return reply({ message: "Moderator hanya dapat mengedit soal." }, 403);
       if (mode === "delete") {
         const item = prepareRemoval(form, await fetchBank());
         await writeImport(item);
