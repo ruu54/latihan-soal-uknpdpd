@@ -12,7 +12,7 @@ function clean(value, limit) {
   return text;
 }
 
-export function parseRows(rows) {
+export function parseRows(rows, imagesByRow = new Map()) {
   const [header = [], ...data] = rows;
   const normalized = header.map(value => String(value ?? "").replace(/^\uFEFF/, "").trim().toLowerCase());
   for (const column of columns.slice(0, -1)) {
@@ -38,9 +38,14 @@ export function parseRows(rows) {
       if (sourceUrl && !URL.canParse(sourceUrl)) throw new InputError("URL rujukan tidak valid.");
       if (sourceUrl && new URL(sourceUrl).protocol !== "https:") throw new InputError("URL rujukan harus memakai HTTPS.");
       const source = field("rujukan", 250);
+      const image = imagesByRow.get(index + 1);
+      if (field("gambar", 100) && !image) {
+        throw new InputError("Gambar belum terbaca. Sisipkan PNG atau JPEG di atas sel pada kolom gambar.");
+      }
       questions.push({
         text, options, answer: key.charCodeAt(0) - 65, explanation: field("pembahasan", 6000),
-        optionExplanations, ...(source ? { source } : {}), ...(sourceUrl ? { sourceUrl } : {})
+        optionExplanations, ...(source ? { source } : {}), ...(sourceUrl ? { sourceUrl } : {}),
+        ...(image ? { image } : {})
       });
     } catch (error) {
       throw new InputError(`Baris ${index + 2}: ${error.message}`);
