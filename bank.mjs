@@ -77,6 +77,48 @@ export function prepareImport(form, questions, existing, deletedIds = new Set())
   };
 }
 
+export function prepareQuestionEdit(form, bank, uploadedImage) {
+  const packId = clean(form.get("target"), 90);
+  const questionId = clean(form.get("questionId"), 100);
+  const pack = bank.packages.find(item => item.id === packId);
+  const current = pack?.questions.find(question => question.id === questionId);
+  if (!current) throw new InputError("Soal tidak ditemukan atau sudah dihapus.");
+  if ((current.revision ?? "") !== form.get("revision")) {
+    throw new InputError("Soal sudah diubah. Buka ulang editor untuk memuat versi terbaru.");
+  }
+  const text = clean(form.get("text"), 6000);
+  const options = ["A", "B", "C", "D", "E"].map(letter => clean(form.get("option" + letter), 2500));
+  const key = clean(form.get("answer"), 1);
+  if (!text || options.some(option => !option) || !/^[A-E]$/.test(key)) {
+    throw new InputError("Isi soal, opsi A–E, dan pilih kunci jawaban.");
+  }
+  const question = { ...current, text, options, answer: key.charCodeAt(0) - 65 };
+  switch (form.get("imageMode")) {
+    case "keep":
+      break;
+    case "remove":
+      delete question.image;
+      break;
+    case "upload":
+      if (!uploadedImage) throw new InputError("Pilih gambar PNG atau JPEG.");
+      question.image = uploadedImage;
+      break;
+    case "link": {
+      const link = clean(form.get("imageUrl"), 2000);
+      if (!URL.canParse(link)) throw new InputError("Link gambar tidak valid.");
+      const url = new URL(link);
+      if (url.protocol !== "https:" || url.username || url.password) throw new InputError("Gunakan link gambar HTTPS.");
+      question.image = url.href;
+      break;
+    }
+    default:
+      throw new InputError("Pilih tindakan untuk gambar.");
+  }
+  const importId = randomUUID();
+  question.revision = importId;
+  return { importId, packId, editedQuestion: question, createdAt: new Date().toISOString() };
+}
+
 export function prepareRemoval(form, bank) {
   const packId = clean(form.get("target"), 90);
   const questionId = clean(form.get("questionId"), 100);
@@ -119,7 +161,10 @@ export function collectBank(imports, deletedIds = new Set()) {
       deletedIds.add(item.packId);
     } else if (pack && item.renamedTitle) {
       pack.title = item.renamedTitle;
-    } else if (pack) {
+    } else if (pack && item.editedQuestion) {
+      const index = pack.questions.findIndex(question => question.id === item.editedQuestion.id);
+      if (index >= 0) pack.questions[index] = item.editedQuestion;
+    } else if (pack && Array.isArray(item.questions)) {
       pack.questions.push(...item.questions);
     }
   }

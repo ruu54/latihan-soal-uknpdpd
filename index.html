@@ -91,7 +91,9 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .admin-entry svg{width:17px;height:17px}
 .admin-entry-label{font-size:.8rem;font-weight:650;white-space:nowrap}
 .admin-avatar{width:90px;height:90px;border:1px solid var(--green);border-radius:50%;object-fit:cover}
-.admin-form input,.admin-form select{font:inherit;display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px;background:var(--paper);color:var(--ink)}
+.admin-form input,.admin-form select,.admin-form textarea{font:inherit;display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px;background:var(--paper);color:var(--ink)}
+.admin-form textarea{resize:vertical}
+.editor-preview .question-image{max-width:360px}
 .admin-form input[type=file]{padding:8px}
 .filter[aria-pressed="true"]{background:var(--mint);border-color:var(--green)}
 dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;padding:23px;color:var(--ink)}
@@ -169,6 +171,8 @@ try {
 }
 let page = "home";
 let adminKey = "";
+let editorQuestion;
+let adminPackageId = "";
 let currentPackage;
 let pendingPackage;
 let filter = "all";
@@ -226,6 +230,7 @@ function render() {
   if (page === "quiz") renderQuiz();
   if (page === "result") renderResult();
   if (page === "admin") renderAdmin();
+  if (page === "question-editor") renderQuestionEditor();
   if (!canPersist) {
     main.insertAdjacentHTML("afterbegin", '<p class="feedback warning" role="status">Penyimpanan browser tidak tersedia. Progres hanya bertahan selama halaman ini terbuka.</p>');
   }
@@ -436,7 +441,11 @@ function renderResult() {
 }
 
 function renderQuestionImage(question) {
-  if (!question.image || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(question.image)) return "";
+  if (!question.image) return "";
+  if (/^https:\/\//i.test(question.image)) {
+    return `<a href="${escapeHtml(question.image)}" target="_blank" rel="noopener noreferrer" aria-label="Buka gambar soal dalam ukuran asli"><img class="question-image" src="${escapeHtml(question.image)}" referrerpolicy="no-referrer" alt="Gambar untuk soal ini"></a>`;
+  }
+  if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(question.image)) return "";
   const extension = question.image.startsWith("data:image/png") ? "png" : "jpg";
   return `<a href="${question.image}" download="gambar-soal.${extension}" aria-label="Unduh gambar soal dalam ukuran asli"><img class="question-image" src="${question.image}" alt="Gambar untuk soal ini"></a>`;
 }
@@ -682,7 +691,7 @@ async function saveReportStatus(button, id) {
 function updateAdminTargets() {
   const target = main.querySelector("#adminTarget");
   if (!target) return;
-  const previous = target.value;
+  const previous = target.value || adminPackageId;
   target.replaceChildren(new Option("Buat paket baru", ""));
   const packages = availablePackages();
   for (const pack of packages) target.add(new Option(pack.title, pack.id));
@@ -707,9 +716,103 @@ function updatePackageFields(target) {
     <h2>Soal dalam paket</h2>
     ${pack.questions.length ? `<ol class="manage-list">${pack.questions.map((question, index) => `<li>
       <span>${index + 1}. ${escapeHtml(question.text)}</span>
-      <button type="button" class="btn" data-action="delete-question" data-id="${question.id}" aria-label="Hapus soal ${index + 1}">Hapus</button>
+      <button type="button" class="btn" data-action="edit-question" data-id="${escapeHtml(question.id)}" aria-label="Edit soal ${index + 1}">Edit</button>
     </li>`).join("")}</ol>` : '<p class="muted">Paket ini belum berisi soal.</p>'}` : "";
+  adminPackageId = target.value;
   if (pack) panel.querySelector("#packageTitle").value = pack.title;
+}
+
+function openQuestionEditor(packageId, questionId) {
+  if (!adminKey) return;
+  const pack = availablePackages().find(item => item.id === packageId);
+  const index = pack?.questions.findIndex(question => question.id === questionId) ?? -1;
+  if (index < 0) return;
+  adminPackageId = packageId;
+  editorQuestion = { pack, question: pack.questions[index], number: index + 1 };
+  go("question-editor");
+}
+
+function renderQuestionEditor() {
+  const { pack, question, number } = editorQuestion;
+  main.innerHTML = `<div class="narrow stack">
+    <div><button class="btn" type="button" data-action="close-editor">← Kembali ke daftar soal</button></div>
+    <section class="panel stack" aria-labelledby="editTitle">
+      <h1 class="question-title" id="editTitle" tabindex="-1">Edit soal ${number}</h1>
+      <p class="muted">${escapeHtml(pack.title)}</p>
+      <form class="admin-form stack" id="questionEditor">
+        <label>Teks soal<textarea name="text" rows="5" required maxlength="6000">${escapeHtml(question.text)}</textarea></label>
+        ${question.options.map((option, index) => `<label>Pilihan ${letters[index]}
+          <textarea name="option${letters[index]}" rows="2" required maxlength="2500">${escapeHtml(option)}</textarea></label>`).join("")}
+        <label>Kunci jawaban<select name="answer">${letters.map((letter, index) =>
+          `<option ${index === question.answer ? "selected" : ""}>${letter}</option>`).join("")}</select></label>
+        ${question.image ? `<div class="editor-preview">${renderQuestionImage(question)}</div>` : ""}
+        <label>Gambar soal<select name="imageMode">
+          <option value="keep">${question.image ? "Pertahankan gambar saat ini" : "Tanpa gambar"}</option>
+          <option value="link">Gunakan link gambar</option>
+          <option value="upload">Unggah gambar</option>
+          ${question.image ? '<option value="remove">Hapus gambar</option>' : ""}
+        </select></label>
+        <label id="editorImageLink" hidden>Link gambar HTTPS<input name="imageUrl" type="url" maxlength="2000" disabled></label>
+        <label id="editorImageFile" hidden>File gambar PNG atau JPEG, maksimal 2 MB<input name="imageFile" type="file" accept="image/png,image/jpeg" disabled></label>
+        <div class="actions">
+          <button class="btn primary" type="submit">Simpan perubahan</button>
+          <button class="btn danger" type="button" data-action="delete-question">Hapus soal</button>
+        </div>
+        <p id="editorStatus" role="status"></p>
+      </form>
+    </section>
+  </div>`;
+}
+
+function updateEditorImageFields(form) {
+  for (const [mode, id, name] of [["link", "#editorImageLink", "imageUrl"], ["upload", "#editorImageFile", "imageFile"]]) {
+    const active = form.elements.imageMode.value === mode;
+    form.querySelector(id).hidden = !active;
+    form.elements[name].disabled = !active;
+    form.elements[name].required = active;
+  }
+}
+
+async function saveQuestionEditor(form, deleting = false) {
+  if (!adminKey || !editorQuestion || form.dataset.busy) return;
+  const editing = editorQuestion;
+  if (deleting && !window.confirm(`Hapus soal ${editing.number} dari paket “${editing.pack.title}” untuk semua pengguna?`)) return;
+  const payload = deleting ? new FormData() : new FormData(form);
+  if ((payload.get("imageFile")?.size ?? 0) > 2 * 1024 * 1024) {
+    form.querySelector("#editorStatus").textContent = "Ukuran gambar maksimal 2 MB.";
+    return;
+  }
+  payload.set("mode", deleting ? "delete" : "edit-question");
+  payload.set("target", editing.pack.id);
+  payload.set("questionId", editing.question.id);
+  payload.set("revision", editing.question.revision ?? "");
+  const status = form.querySelector("#editorStatus");
+  const buttons = form.querySelectorAll("button");
+  form.dataset.busy = "true";
+  buttons.forEach(button => { button.disabled = true; });
+  status.textContent = deleting ? "Menghapus soal…" : "Menyimpan perubahan…";
+  try {
+    const response = await fetch("/api/bank", {
+      method: "POST", headers: { Authorization: "Bearer " + adminKey }, body: payload
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !(deleting ? data?.removed : data?.edited)) {
+      throw new Error(data?.message || (response.status === 413 ? "Ukuran unggahan melebihi batas server." : "Perubahan belum bisa disimpan. Coba lagi."));
+    }
+    await loadBank();
+    if (page !== "question-editor" || editorQuestion !== editing) return;
+    editorQuestion = undefined;
+    go("admin");
+    const notice = main.querySelector("#importStatus");
+    notice.className = "feedback good";
+    notice.textContent = deleting ? "Soal berhasil dihapus." : "Perubahan soal berhasil disimpan.";
+  } catch (error) {
+    status.className = "feedback bad";
+    status.textContent = error.message;
+  } finally {
+    delete form.dataset.busy;
+    buttons.forEach(button => { button.disabled = false; });
+  }
 }
 
 async function sendAdminRequest(form, payload, button) {
@@ -787,17 +890,6 @@ function changePackage(button, mode) {
   sendAdminRequest(form, payload, button);
 }
 
-function removeQuestion(button, questionId) {
-  const form = main.querySelector("#importForm");
-  if (!adminKey || !form) return;
-  if (!window.confirm("Hapus soal ini dari paket untuk semua pengguna?")) return;
-  const payload = new FormData();
-  payload.set("mode", "delete");
-  payload.set("target", form.elements.target.value);
-  payload.set("questionId", questionId);
-  sendAdminRequest(form, payload, button);
-}
-
 async function loginAdmin(form) {
   const button = form.querySelector("button[type=submit]");
   const status = form.querySelector("#adminLoginStatus");
@@ -830,6 +922,11 @@ async function loginAdmin(form) {
 }
 
 main.addEventListener("submit", event => {
+  if (event.target.id === "questionEditor") {
+    event.preventDefault();
+    saveQuestionEditor(event.target);
+    return;
+  }
   if (event.target.id === "adminLogin") {
     event.preventDefault();
     loginAdmin(event.target);
@@ -877,6 +974,7 @@ document.querySelector("#profileForm").addEventListener("submit", event => {
 });
 
 main.addEventListener("change", event => {
+  if (event.target.name === "imageMode" && event.target.form?.id === "questionEditor") return updateEditorImageFields(event.target.form);
   if (event.target.id === "adminTarget") return updatePackageFields(event.target);
   if (event.target.name !== "answer") return;
   const attempt = record().attempt;
@@ -918,7 +1016,12 @@ main.addEventListener("click", event => {
   if (action === "reload-reports" || action === "more-reports") return loadReports(main.querySelector("#reportPanel"), button.dataset.cursor);
   if (action === "save-report") return saveReportStatus(button, id);
   if (action === "reload-bank") return loadBank();
-  if (action === "delete-question") return removeQuestion(button, id);
+  if (action === "edit-question") return openQuestionEditor(adminPackageId, id);
+  if (action === "close-editor") {
+    editorQuestion = undefined;
+    return go("admin");
+  }
+  if (action === "delete-question") return saveQuestionEditor(button.form, true);
   if (action === "rename-package" || action === "delete-package") return changePackage(button, action);
   if (action === "open") return openPackage(id);
   if (action === "filter") {

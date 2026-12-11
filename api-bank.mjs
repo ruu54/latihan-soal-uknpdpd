@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { get, head, list, put } from "@vercel/blob";
 import ExcelJS from "exceljs";
-import { collectBank, InputError, parseRows, prefix, prepareImport, preparePackageChange, prepareRemoval } from "./bank.mjs";
+import { collectBank, InputError, parseRows, prefix, prepareImport, preparePackageChange, prepareQuestionEdit, prepareRemoval } from "./bank.mjs";
 
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const maximumUpload = 2 * 1024 * 1024;
@@ -59,6 +59,21 @@ async function readRows(file) {
   }
 }
 
+function imageType(buffer) {
+  if (buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return "png";
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpeg";
+  return null;
+}
+
+async function readQuestionImage(file) {
+  if (!(file instanceof File) || !file.size) throw new InputError("Pilih gambar PNG atau JPEG.");
+  if (file.size > maximumUpload) throw new InputError("Ukuran gambar maksimal 2 MB.");
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const type = imageType(buffer);
+  if (!type) throw new InputError("Format gambar harus PNG atau JPEG.");
+  return `data:image/${type};base64,${buffer.toString("base64")}`;
+}
+
 function extractImages(workbook, sheet, rows) {
   const imagesByRow = new Map();
   const imageColumn = rows[0]?.findIndex(value => value.trim().toLowerCase() === "gambar") ?? -1;
@@ -70,12 +85,11 @@ function extractImages(workbook, sheet, rows) {
     if (imagesByRow.has(row)) throw new InputError(`Baris ${row + 1}: hanya satu gambar per soal.`);
     const media = workbook.getImage(item.imageId);
     const buffer = Buffer.from(media?.buffer ?? []);
-    const png = buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
-    const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    if (!png && !jpeg) throw new InputError(`Baris ${row + 1}: gunakan gambar PNG atau JPEG.`);
+    const type = imageType(buffer);
+    if (!type) throw new InputError(`Baris ${row + 1}: gunakan gambar PNG atau JPEG.`);
     totalSize += buffer.length;
     if (totalSize > maximumUpload) throw new InputError("Jumlah ukuran gambar maksimal 2 MB.");
-    imagesByRow.set(row, `data:image/${png ? "png" : "jpeg"};base64,${buffer.toString("base64")}`);
+    imagesByRow.set(row, `data:image/${type};base64,${buffer.toString("base64")}`);
   }
   return imagesByRow;
 }
@@ -213,11 +227,17 @@ export default {
       if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
         return reply({ message: "Format unggahan tidak didukung." }, 415);
       }
-      if (Number(request.headers.get("content-length")) > maximumUpload + 16000) {
+      if (Number(request.headers.get("content-length")) > maximumUpload + 100000) {
         return reply({ message: "Ukuran file maksimal 2 MB." }, 413);
       }
       const form = await request.formData();
       const mode = form.get("mode");
+      if (mode === "edit-question") {
+        const image = form.get("imageMode") === "upload" ? await readQuestionImage(form.get("imageFile")) : undefined;
+        const item = prepareQuestionEdit(form, await fetchBank(), image);
+        await writeImport(item);
+        return reply({ id: item.packId, edited: true });
+      }
       if (mode === "delete") {
         const item = prepareRemoval(form, await fetchBank());
         await writeImport(item);
