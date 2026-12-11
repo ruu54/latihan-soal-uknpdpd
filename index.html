@@ -506,8 +506,23 @@ async function sendAdminRequest(form, payload, button) {
     const response = await fetch("/api/bank", {
       method: "POST", headers: { Authorization: "Bearer " + key }, body: payload
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Impor gagal.");
+    const body = await response.text();
+    let result;
+    try {
+      result = JSON.parse(body);
+    } catch {
+      if (response.status === 413) {
+        throw new Error("Ukuran unggahan melebihi batas server. Maksimal 2 MB per file Excel.");
+      }
+      if (response.status === 404 || /DEPLOYMENT_NOT_FOUND|The deployment/i.test(body)) {
+        throw new Error("Versi situs untuk unggahan tidak tersedia (HTTP " + response.status + "). Buka ulang situs lalu coba lagi.");
+      }
+      throw new Error("Server tidak mengembalikan hasil unggahan (HTTP " + response.status + "). Coba lagi.");
+    }
+    if (!response.ok) throw new Error(result?.message || "Impor gagal (HTTP " + response.status + ").");
+    if (!result || (!result.removed && !Number.isInteger(result.count))) {
+      throw new Error("Server belum mengonfirmasi perubahan. Periksa daftar paket sebelum mencoba lagi.");
+    }
     if (!result.removed) form.reset();
     status.className = "feedback good";
     status.textContent = result.removed ? "Soal berhasil dihapus." : result.duplicate
