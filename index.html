@@ -98,6 +98,7 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .filter[aria-pressed="true"]{background:var(--mint);border-color:var(--green)}
 dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;padding:23px;color:var(--ink)}
 dialog::backdrop{background:#10291d85}
+dialog textarea,dialog select{font:inherit;display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px}
 dialog input{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px}
 @media(max-width:720px){.quiz-layout{grid-template-columns:1fr}.number-panel{position:static}.jump{grid-template-columns:repeat(auto-fit,minmax(37px,1fr));max-height:180px}}
 @media(max-width:650px){.wrap{padding-inline:15px}main{padding-block:26px 40px}.grid{grid-template-columns:1fr}.card,.panel{padding:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -131,6 +132,20 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
       <button class="btn" value="continue" autofocus>Lanjutkan latihan</button>
       <button class="btn primary" value="finish">Lihat hasil</button>
     </div>
+  </form>
+</dialog>
+<dialog id="reportDialog" aria-labelledby="reportTitle">
+  <form class="stack" id="reportForm">
+    <h2 id="reportTitle">Laporkan soal</h2><p class="muted small" id="reportContext"></p>
+    <label>Alasan <select name="reason" required>
+      <option value="">Pilih alasan</option><option>Kunci jawaban keliru</option>
+      <option>Soal atau opsi ambigu</option><option>Pembahasan kurang tepat</option>
+      <option>Gambar tidak tampil</option><option>Lainnya</option>
+    </select></label>
+    <label>Catatan (opsional)<textarea name="note" rows="3" maxlength="1000"></textarea></label>
+    <div class="actions"><button class="btn primary" type="submit">Kirim laporan</button>
+      <button class="btn" id="closeReport" type="button">Batal</button></div>
+    <p id="reportStatus" role="status"></p>
   </form>
 </dialog>
 <noscript>Aktifkan JavaScript untuk mengerjakan latihan.</noscript>
@@ -336,7 +351,8 @@ function renderQuiz() {
     <aside class="panel stack" aria-labelledby="explanationTitle">
       <h2 id="explanationTitle">Pembahasan jawaban</h2>
       ${checked ? `<div class="feedback ${correct ? "good" : "bad"}" id="feedback" tabindex="-1"><strong>${correct ? "Benar" : "Salah"} · Kunci ${letters[question.answer]}</strong></div>
-        ${renderExplanations(question)}` : '<p class="muted">Simpan jawaban untuk melihat kunci dan alasan tiap opsi.</p>'}
+        ${renderExplanations(question)}
+        ${reportButton(question)}` : '<p class="muted">Simpan jawaban untuk melihat kunci dan alasan tiap opsi.</p>'}
     </aside>
     ${checked ? `<div class="panel row question-actions">
       <button class="btn" data-action="previous" ${attempt.cursor === 0 ? "disabled" : ""}>← Sebelumnya</button>
@@ -436,9 +452,67 @@ function renderReview(result, question) {
     <summary>${number}. ${escapeHtml(question.text)} · ${status}</summary>
     <div class="detail">${renderQuestionImage(question)}<p>Jawaban kamu <strong>${answer}</strong></p>
       <p>Kunci <strong>${letters[question.answer]}. ${escapeHtml(question.options[question.answer])}</strong></p>
-      ${renderExplanations(question)}</div>
+      ${renderExplanations(question)}${reportButton(question)}</div>
   </details>`;
 }
+
+function reportButton(question) {
+  return `<div><button type="button" class="btn" data-action="report-question" data-id="${escapeHtml(question.id)}">Laporkan soal</button></div>`;
+}
+
+const reportDialog = document.querySelector("#reportDialog");
+const reportForm = document.querySelector("#reportForm");
+let pendingReport;
+
+function openReport(id) {
+  const attempt = page === "result" ? record().result : record().attempt;
+  const question = questionById(currentPackage, attempt, id);
+  if (!question) return;
+  const index = currentPackage.questions.findIndex(item => item.id === id);
+  const number = (index < 0 ? attempt.ids.indexOf(id) : index) + 1;
+  pendingReport = { packageId: currentPackage.id, questionId: id, shownKey: letters[question.answer] };
+  reportForm.reset();
+  const submit = reportForm.querySelector('[type="submit"]');
+  submit.hidden = false;
+  submit.disabled = false;
+  document.querySelector("#closeReport").textContent = "Batal";
+  document.querySelector("#reportStatus").textContent = "";
+  document.querySelector("#reportContext").textContent =
+    `${currentPackage.title} · Soal ${number} · Kunci ${pendingReport.shownKey}`;
+  reportDialog.showModal();
+}
+
+async function reportRequest(payload, key) {
+  const headers = { "Content-Type": "application/json" };
+  if (key) headers.Authorization = "Bearer " + key;
+  const response = await fetch("/api/bank", { method: "POST", headers, body: JSON.stringify(payload) });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.message || "Laporan belum bisa diproses. Coba lagi.");
+  return result;
+}
+
+document.querySelector("#closeReport").addEventListener("click", () => reportDialog.close());
+reportForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const report = pendingReport;
+  if (!report) return;
+  const submit = reportForm.querySelector('[type="submit"]');
+  const status = document.querySelector("#reportStatus");
+  submit.disabled = true;
+  status.textContent = "Mengirim laporan…";
+  try {
+    await reportRequest({ action: "report-create", ...report, reason: reportForm.elements.reason.value, note: reportForm.elements.note.value });
+    if (pendingReport !== report || !reportDialog.open) return;
+    status.textContent = "Laporan diterima. Terima kasih!";
+    submit.hidden = true;
+    document.querySelector("#closeReport").textContent = "Tutup";
+    document.querySelector("#closeReport").focus();
+  } catch (error) {
+    if (pendingReport === report) status.textContent = error.message;
+  } finally {
+    if (pendingReport === report) submit.disabled = false;
+  }
+});
 
 function renderExplanations(question) {
   const source = question.sourceUrl
@@ -501,7 +575,11 @@ function renderAdmin() {
     <div><button class="btn" data-action="packages">← Semua paket</button></div>
     <section class="panel stack" aria-labelledby="adminTitle">
       <h1 id="adminTitle" class="question-title" tabindex="-1">Kelola bank soal</h1>
-      <div><button type="button" class="btn" data-action="admin-logout">Keluar admin</button></div>
+      <div class="actions" role="group" aria-label="Bagian admin">
+        <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
+        <button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>
+        <button type="button" class="btn" data-action="admin-logout">Keluar admin</button>
+      </div>
       <form class="admin-form stack" id="importForm">
         <label>Paket tujuan<select name="target" id="adminTarget"></select></label>
         <div class="stack" id="newPackageFields">
@@ -518,8 +596,89 @@ function renderAdmin() {
       </form>
     </section>
     <section class="panel stack" id="manageQuestions" aria-label="Daftar soal paket" hidden></section>
+    <section class="panel stack" id="reportPanel" aria-labelledby="reportPanelTitle" hidden>
+      <h2 id="reportPanelTitle">Laporan Soal</h2>
+      <p id="reportListStatus" role="status"></p>
+      <div class="stack" id="reportList"></div>
+      <div class="actions">
+        <button type="button" class="btn" data-action="reload-reports">Muat ulang</button>
+        <button type="button" class="btn" data-action="more-reports" hidden>Laporan berikutnya</button>
+      </div>
+    </section>
   </div>`;
   updateAdminTargets();
+}
+
+function showAdminSection(reports) {
+  const panel = main.querySelector("#reportPanel");
+  if (!panel) return;
+  panel.hidden = !reports;
+  main.querySelector("#importForm").hidden = reports;
+  main.querySelector('[data-action="admin-bank"]').setAttribute("aria-pressed", String(!reports));
+  main.querySelector('[data-action="admin-reports"]').setAttribute("aria-pressed", String(reports));
+  updateAdminTargets();
+  if (reports) loadReports(panel);
+}
+
+async function loadReports(panel, cursor) {
+  const list = panel.querySelector("#reportList");
+  const status = panel.querySelector("#reportListStatus");
+  const more = panel.querySelector('[data-action="more-reports"]');
+  const reload = panel.querySelector('[data-action="reload-reports"]');
+  if (reload.disabled) return;
+  reload.disabled = true;
+  more.disabled = true;
+  status.textContent = "Memuat laporan…";
+  try {
+    const data = await reportRequest({ action: "report-list", cursor }, adminKey);
+    if (!cursor) list.replaceChildren();
+    list.insertAdjacentHTML("beforeend", data.reports.map(renderReportCard).join(""));
+    more.hidden = !data.cursor;
+    more.dataset.cursor = data.cursor ?? "";
+    status.textContent = list.children.length ? "" : "Belum ada laporan.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    reload.disabled = false;
+    more.disabled = false;
+  }
+}
+
+function renderReportCard(report) {
+  const statuses = ["Baru", "Ditinjau", "Selesai"];
+  const date = new Date(report.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
+  return `<details class="review">
+    <summary><span data-report-status>${escapeHtml(report.status)}</span> · ${escapeHtml(report.packageTitle)} · Soal ${report.questionNumber}</summary>
+    <div class="detail stack">
+      <p><strong>${escapeHtml(report.reason)}</strong> · ${escapeHtml(date)}</p>
+      ${report.note ? `<p>${escapeHtml(report.note)}</p>` : ""}
+      <p>${escapeHtml(report.question)}</p>
+      <ol type="A">${report.options.map(option => `<li>${escapeHtml(option)}</li>`).join("")}</ol>
+      <p>Kunci yang dilaporkan <strong>${escapeHtml(report.shownKey)}</strong>
+        ${report.key !== report.shownKey ? `· Kunci di bank saat laporan dikirim ${escapeHtml(report.key)}` : ""}</p>
+      <div class="actions">
+        <label>Status <select>${statuses.map(value => `<option ${value === report.status ? "selected" : ""}>${value}</option>`).join("")}</select></label>
+        <button type="button" class="btn" data-action="save-report" data-id="${escapeHtml(report.id)}">Simpan status</button>
+      </div>
+      <p role="status"></p>
+    </div>
+  </details>`;
+}
+
+async function saveReportStatus(button, id) {
+  const card = button.closest("details");
+  const status = card.querySelector('[role="status"]');
+  button.disabled = true;
+  status.textContent = "Menyimpan status…";
+  try {
+    const result = await reportRequest({ action: "report-status", id, status: card.querySelector("select").value }, adminKey);
+    card.querySelector("[data-report-status]").textContent = result.status;
+    status.textContent = "Status tersimpan.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function updateAdminTargets() {
@@ -538,7 +697,7 @@ function updatePackageFields(target) {
   target.form.elements.title.required = !target.value;
   const panel = main.querySelector("#manageQuestions");
   const pack = availablePackages().find(item => item.id === target.value);
-  panel.hidden = !pack;
+  panel.hidden = !pack || target.form.hidden;
   panel.innerHTML = pack ? `<h2>Kelola paket</h2>
     <div class="admin-form stack">
       <label>Nama paket saat ini<input id="packageTitle" maxlength="100" required></label>
@@ -756,6 +915,10 @@ main.addEventListener("click", event => {
     adminKey = "";
     return go("admin");
   }
+  if (action === "report-question") return openReport(id);
+  if (action === "admin-bank" || action === "admin-reports") return showAdminSection(action === "admin-reports");
+  if (action === "reload-reports" || action === "more-reports") return loadReports(main.querySelector("#reportPanel"), button.dataset.cursor);
+  if (action === "save-report") return saveReportStatus(button, id);
   if (action === "reload-bank") return loadBank();
   if (action === "delete-question") return removeQuestion(button, id);
   if (action === "rename-package" || action === "delete-package") return changePackage(button, action);

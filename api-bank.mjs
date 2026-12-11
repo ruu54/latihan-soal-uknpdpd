@@ -95,20 +95,114 @@ async function writeImport(item) {
   }
 }
 
+const reportPrefix = "latihan-soal/reports/";
+const reportReasons = new Set(["Kunci jawaban keliru", "Soal atau opsi ambigu", "Pembahasan kurang tepat", "Gambar tidak tampil", "Lainnya"]);
+const reportStatuses = new Set(["Baru", "Ditinjau", "Selesai"]);
+const reportIdPattern = /^[a-f0-9]{64}$/;
+
+async function readReport(pathname) {
+  const blob = await get(pathname, { access: "private" });
+  if (!blob || blob.statusCode !== 200) return null;
+  return new Response(blob.stream).json();
+}
+
+async function handleReport(action, data) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan laporan belum terhubung." }, 503);
+  try {
+    if (action === "report-list") {
+      const page = await list({ prefix: reportPrefix, cursor: typeof data.cursor === "string" ? data.cursor : undefined, limit: 25 });
+      const reports = (await Promise.all(page.blobs.map(blob => readReport(blob.pathname)))).filter(Boolean);
+      reports.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return reply({ reports, cursor: page.hasMore ? page.cursor : null });
+    }
+    if (action === "report-status") {
+      if (typeof data.id !== "string" || !reportIdPattern.test(data.id) || !reportStatuses.has(data.status)) {
+        return reply({ message: "Status atau identitas laporan tidak valid." }, 400);
+      }
+      const pathname = reportPrefix + data.id + ".json";
+      const report = await readReport(pathname);
+      if (!report) return reply({ message: "Laporan tidak ditemukan." }, 404);
+      await put(pathname, JSON.stringify({ ...report, status: data.status }), {
+        access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json"
+      });
+      return reply({ status: data.status });
+    }
+
+    const { packageId, questionId, reason } = data;
+    const note = typeof data.note === "string" ? data.note.trim() : "";
+    if (typeof packageId !== "string" || packageId.length > 150 || typeof questionId !== "string" ||
+        questionId.length > 150 || !reportReasons.has(reason) || note.length > 1000) {
+      return reply({ message: "Pilih alasan dan isi catatan maksimal 1.000 karakter." }, 400);
+    }
+    const pack = (await fetchBank()).packages.find(item => item.id === packageId);
+    const index = pack?.questions.findIndex(question => question.id === questionId) ?? -1;
+    if (index < 0) return reply({ message: "Soal ini sudah tidak tersedia di bank soal." }, 404);
+    const question = pack.questions[index];
+    const key = "ABCDE"[question.answer];
+    const shownKey = typeof data.shownKey === "string" && /^[A-E]$/.test(data.shownKey) ? data.shownKey : key;
+    const id = createHash("sha256").update(JSON.stringify([packageId, questionId, reason, note, shownKey])).digest("hex");
+    const pathname = reportPrefix + id + ".json";
+    const report = {
+      id, packageId, questionId, packageTitle: pack.title, questionNumber: index + 1,
+      question: question.text, options: question.options, key, shownKey, reason, note,
+      status: "Baru", createdAt: new Date().toISOString()
+    };
+    try {
+      await put(pathname, JSON.stringify(report), {
+        access: "private", addRandomSuffix: false, allowOverwrite: false, contentType: "application/json"
+      });
+    } catch (error) {
+      try {
+        await head(pathname);
+      } catch {
+        throw error;
+      }
+    }
+    return reply({ received: true });
+  } catch (error) {
+    console.error("Question report operation failed", error.name);
+    return reply({ message: "Laporan belum bisa diproses. Coba lagi." }, 502);
+  }
+}
+
 export default {
   async fetch(request) {
     if (!["GET", "POST"].includes(request.method)) return reply({ message: "Metode tidak didukung." }, 405);
     if (request.method === "POST") {
+      const isJson = request.headers.get("content-type")?.startsWith("application/json");
+      let data;
+      if (isJson) {
+        const reader = request.body?.getReader();
+        if (!reader) return reply({ message: "Data laporan tidak valid." }, 400);
+        const decoder = new TextDecoder();
+        let raw = "";
+        let size = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 8192) {
+            await reader.cancel();
+            return reply({ message: "Data terlalu besar." }, 413);
+          }
+          raw += decoder.decode(value, { stream: true });
+        }
+        try {
+          data = JSON.parse(raw + decoder.decode());
+        } catch {
+          return reply({ message: "Data tidak valid." }, 400);
+        }
+        if (data?.action === "report-create") return handleReport(data.action, data);
+      }
       const expected = process.env.ADMIN_KEY?.trim();
       if (!expected || expected.length < minimumAdminKeyLength) {
         return reply({ message: "Kunci Admin belum disetel. Atur ADMIN_KEY minimal 12 karakter di Vercel." }, 503);
       }
       if (!authorized(request, expected)) return reply({ message: "Password admin tidak valid." }, 401);
-      if (request.headers.get("content-type")?.startsWith("application/json")) {
-        const body = await request.json().catch(() => null);
-        return body?.action === "admin-login"
-          ? reply({ authenticated: true })
-          : reply({ message: "Aksi admin tidak didukung." }, 400);
+      if (isJson) {
+        if (data?.action === "admin-login") return reply({ authenticated: true });
+        if (data?.action === "report-list" || data?.action === "report-status") return handleReport(data.action, data);
+        return reply({ message: "Aksi admin tidak didukung." }, 400);
       }
     }
     if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan bank soal belum terhubung." }, 503);
