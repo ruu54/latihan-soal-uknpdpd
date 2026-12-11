@@ -103,7 +103,13 @@ export default {
       if (!expected || expected.length < minimumAdminKeyLength) {
         return reply({ message: "Kunci Admin belum disetel. Atur ADMIN_KEY minimal 12 karakter di Vercel." }, 503);
       }
-      if (!authorized(request, expected)) return reply({ message: "Kunci admin tidak valid." }, 401);
+      if (!authorized(request, expected)) return reply({ message: "Password admin tidak valid." }, 401);
+      if (request.headers.get("content-type")?.startsWith("application/json")) {
+        const body = await request.json().catch(() => null);
+        return body?.action === "admin-login"
+          ? reply({ authenticated: true })
+          : reply({ message: "Aksi admin tidak didukung." }, 400);
+      }
     }
     if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan bank soal belum terhubung." }, 503);
     try {
@@ -144,4 +150,3 @@ export default {
     }
   }
 };
-

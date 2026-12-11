@@ -82,6 +82,10 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .question-title,.option span,.detail p,.feedback p{white-space:pre-wrap;overflow-wrap:anywhere}
 .footer{padding-bottom:24px;text-align:right}
 .footer a{color:var(--green)}
+.admin-entry{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;padding:4px 9px;border-radius:999px;color:var(--green)}
+.admin-entry:hover{background:var(--mint)}
+.admin-entry svg{width:17px;height:17px}
+.admin-avatar{width:30px;height:30px;border:1px solid var(--green);border-radius:50%;object-fit:cover}
 .admin-form input,.admin-form select{font:inherit;display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px;background:var(--paper);color:var(--ink)}
 .admin-form input[type=file]{padding:8px}
 .filter[aria-pressed="true"]{background:var(--mint);border-color:var(--green)}
@@ -100,7 +104,7 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
   </div>
 </header>
 <main class="wrap" id="main"></main>
-<footer class="wrap footer"><a href="#admin" id="adminLink">Admin</a></footer>
+<footer class="wrap footer"><a class="admin-entry" href="#admin" id="adminLink" aria-label="Masuk admin" title="Masuk admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></a></footer>
 <dialog id="profileDialog" aria-labelledby="profileTitle">
   <form class="stack" id="profileForm">
     <h2 id="profileTitle">Masuk dengan username</h2>
@@ -144,6 +148,7 @@ try {
   canPersist = false;
 }
 let page = "home";
+let adminKey = "";
 let currentPackage;
 let pendingPackage;
 let filter = "all";
@@ -453,17 +458,31 @@ async function loadBank() {
 }
 
 function renderAdmin() {
+  if (!adminKey) {
+    main.innerHTML = `<div class="narrow stack">
+      <div><button class="btn" data-action="home">← Semua paket</button></div>
+      <section class="panel stack" aria-labelledby="adminTitle">
+        <h1 id="adminTitle" class="question-title" tabindex="-1">Masuk admin</h1>
+        <form class="admin-form stack" id="adminLogin">
+          <label>Password admin<input name="password" type="password" autocomplete="current-password" required></label>
+          <div><button type="submit" class="btn primary">Masuk</button></div>
+          <p id="adminLoginStatus" role="status"></p>
+        </form>
+      </section>
+    </div>`;
+    return;
+  }
   main.innerHTML = `<div class="narrow stack">
     <div><button class="btn" data-action="home">← Semua paket</button></div>
     <section class="panel stack" aria-labelledby="adminTitle">
       <h1 id="adminTitle" class="question-title" tabindex="-1">Kelola bank soal</h1>
+      <div><button type="button" class="btn" data-action="admin-logout">Keluar admin</button></div>
       <form class="admin-form stack" id="importForm">
         <label>Paket tujuan<select name="target" id="adminTarget"></select></label>
         <div class="stack" id="newPackageFields">
           <label>Nama paket<input name="title" maxlength="100" required></label>
           <label>Topik <span class="muted small">(opsional)</span><input name="topic" maxlength="120"></label>
         </div>
-        <label>Kunci admin<input name="adminKey" type="password" autocomplete="off" required></label>
         <label>File Excel<input name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
         <p class="muted small">Isi lembar pertama sesuai template. Untuk soal bergambar, sisipkan PNG atau JPEG di atas sel pada kolom gambar di baris soal. Batas per file 500 soal dan 2 MB.</p>
         <div class="actions">
@@ -513,8 +532,8 @@ function updatePackageFields(target) {
 
 async function sendAdminRequest(form, payload, button) {
   const status = form.querySelector("#importStatus");
-  const key = form.elements.adminKey.value.trim();
-  payload.delete("adminKey");
+  const key = adminKey;
+  if (!key) return;
   status.className = "muted";
   status.textContent = "Menyimpan perubahan…";
   button.disabled = true;
@@ -535,6 +554,12 @@ async function sendAdminRequest(form, payload, button) {
       }
       throw new Error("Server tidak mengembalikan hasil unggahan (HTTP " + response.status + "). Coba lagi.");
     }
+    if (response.status === 401 && key === adminKey && page === "admin") {
+      adminKey = "";
+      go("admin");
+      main.querySelector("#adminLoginStatus").textContent = "Masuk kembali untuk melanjutkan.";
+      return;
+    }
     if (!response.ok) throw new Error(result?.message || "Impor gagal (HTTP " + response.status + ").");
     const imported = Number.isInteger(result?.count);
     if (!imported && !result?.removed && !result?.renamed && !result?.removedPackage) {
@@ -549,7 +574,6 @@ async function sendAdminRequest(form, payload, button) {
       : `${result.count} soal berhasil diterbitkan.`;
     await loadBank();
     if (page === "admin" && result.id) {
-      form.elements.adminKey.value = key;
       form.elements.target.value = result.id;
       updatePackageFields(form.elements.target);
     }
@@ -564,12 +588,7 @@ async function sendAdminRequest(form, payload, button) {
 
 function changePackage(button, mode) {
   const form = main.querySelector("#importForm");
-  const key = form.elements.adminKey;
-  if (!key.value.trim()) {
-    key.reportValidity();
-    key.focus();
-    return;
-  }
+  if (!adminKey || !form) return;
   const pack = availablePackages().find(item => item.id === form.elements.target.value);
   if (!pack) return;
   const payload = new FormData();
@@ -588,12 +607,7 @@ function changePackage(button, mode) {
 
 function removeQuestion(button, questionId) {
   const form = main.querySelector("#importForm");
-  const key = form.elements.adminKey;
-  if (!key.value.trim()) {
-    key.reportValidity();
-    key.focus();
-    return;
-  }
+  if (!adminKey || !form) return;
   if (!window.confirm("Hapus soal ini dari paket untuk semua pengguna?")) return;
   const payload = new FormData();
   payload.set("mode", "delete");
@@ -602,7 +616,43 @@ function removeQuestion(button, questionId) {
   sendAdminRequest(form, payload, button);
 }
 
+async function loginAdmin(form) {
+  const button = form.querySelector("button[type=submit]");
+  const status = form.querySelector("#adminLoginStatus");
+  const key = form.elements.password.value.trim();
+  if (!key) {
+    status.textContent = "Isi password admin.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Memeriksa password…";
+  try {
+    const response = await fetch("/api/bank", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "admin-login" })
+    });
+    const result = await response.json();
+    if (!response.ok || result.authenticated !== true) {
+      throw new Error(result.message || "Login admin belum berhasil.");
+    }
+    if (page !== "admin" || !form.isConnected) return;
+    adminKey = key;
+    form.reset();
+    go("admin");
+  } catch (error) {
+    status.textContent = error instanceof SyntaxError ? "Server belum bisa memeriksa password. Coba lagi." : error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 main.addEventListener("submit", event => {
+  if (event.target.id === "adminLogin") {
+    event.preventDefault();
+    loginAdmin(event.target);
+    return;
+  }
   if (event.target.id !== "importForm") return;
   event.preventDefault();
   const form = event.target;
@@ -673,6 +723,10 @@ main.addEventListener("click", event => {
   if (!button) return;
   const { action, id, index } = button.dataset;
   if (action === "home") return home();
+  if (action === "admin-logout") {
+    adminKey = "";
+    return go("admin");
+  }
   if (action === "reload-bank") return loadBank();
   if (action === "delete-question") return removeQuestion(button, id);
   if (action === "rename-package" || action === "delete-package") return changePackage(button, action);
