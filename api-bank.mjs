@@ -5,15 +5,15 @@ import { collectBank, InputError, parseRows, prefix, prepareImport, prepareRemov
 
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const maximumUpload = 2 * 1024 * 1024;
+const minimumAdminKeyLength = 12;
 
 function reply(data, status = 200) {
   return Response.json(data, { status, headers: responseHeaders });
 }
 
-function authorized(request) {
-  const expected = process.env.ADMIN_KEY;
+function authorized(request, expected) {
   const actual = request.headers.get("authorization");
-  if (!expected || expected.length < 20 || !actual) return false;
+  if (!actual) return false;
   const hash = value => createHash("sha256").update(value).digest();
   return timingSafeEqual(hash(actual), hash("Bearer " + expected));
 }
@@ -77,7 +77,13 @@ async function writeImport(item) {
 export default {
   async fetch(request) {
     if (!["GET", "POST"].includes(request.method)) return reply({ message: "Metode tidak didukung." }, 405);
-    if (request.method === "POST" && !authorized(request)) return reply({ message: "Kunci admin tidak valid." }, 401);
+    if (request.method === "POST") {
+      const expected = process.env.ADMIN_KEY?.trim();
+      if (!expected || expected.length < minimumAdminKeyLength) {
+        return reply({ message: "Kunci Admin belum disetel. Atur ADMIN_KEY minimal 12 karakter di Vercel." }, 503);
+      }
+      if (!authorized(request, expected)) return reply({ message: "Kunci admin tidak valid." }, 401);
+    }
     if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan bank soal belum terhubung." }, 503);
     try {
       if (request.method === "GET") {
