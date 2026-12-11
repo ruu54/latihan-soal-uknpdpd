@@ -70,6 +70,8 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .feedback{padding:13px;border-radius:10px}
 .jump{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;max-height:min(54vh,480px);overflow:auto;padding:4px;scrollbar-gutter:stable}
 .jump .btn{min-width:0;padding-inline:3px;font-variant-numeric:tabular-nums}
+.jump .nav-incorrect{background:var(--pink);border-color:var(--red);color:var(--red)}
+.btn.danger{color:var(--red);border-color:var(--red)}
 .jump [aria-current="step"]{outline:2px solid var(--green);outline-offset:2px}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:15px}
 .stats div{padding:12px;background:var(--bg);border-radius:12px}
@@ -315,9 +317,14 @@ function renderQuiz() {
     <aside class="panel stack number-panel" aria-labelledby="numbersTitle">
       <h2 id="numbersTitle">Nomor soal</h2>
       <nav class="jump" aria-label="Nomor soal">${attempt.ids.map((id, index) => {
-        const status = attempt.flagged[id] ? "Ditandai ragu" : attempt.checked[id] ? "Tersimpan" : "Belum tersimpan";
-        const style = attempt.flagged[id] ? "warning" : attempt.checked[id] ? "nav-current" : "";
-        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
+        const saved = Boolean(attempt.checked[id]);
+        const flagged = Boolean(attempt.flagged[id]);
+        const numberedQuestion = saved && questionById(currentPackage, attempt, id);
+        const incorrect = numberedQuestion && outcome(attempt, numberedQuestion) === "incorrect";
+        const status = incorrect ? "Jawaban salah" : saved ? "Tersimpan" : "Belum tersimpan";
+        const label = flagged ? status + ", ditandai ragu" : status;
+        const style = incorrect ? "nav-incorrect" : flagged ? "warning" : saved ? "nav-current" : "";
+        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${label}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
       }).join("")}</nav>
       <button class="btn" data-action="finish">Akhiri latihan</button>
     </aside>
@@ -488,11 +495,20 @@ function updatePackageFields(target) {
   const panel = main.querySelector("#manageQuestions");
   const pack = availablePackages().find(item => item.id === target.value);
   panel.hidden = !pack;
-  panel.innerHTML = pack ? `<h2>Soal dalam paket</h2>
+  panel.innerHTML = pack ? `<h2>Kelola paket</h2>
+    <div class="admin-form stack">
+      <label>Nama paket saat ini<input id="packageTitle" maxlength="100" required></label>
+      <div class="actions">
+        <button type="button" class="btn" data-action="rename-package">Simpan nama</button>
+        <button type="button" class="btn danger" data-action="delete-package">Hapus paket</button>
+      </div>
+    </div>
+    <h2>Soal dalam paket</h2>
     ${pack.questions.length ? `<ol class="manage-list">${pack.questions.map((question, index) => `<li>
       <span>${index + 1}. ${escapeHtml(question.text)}</span>
       <button type="button" class="btn" data-action="delete-question" data-id="${question.id}" aria-label="Hapus soal ${index + 1}">Hapus</button>
     </li>`).join("")}</ol>` : '<p class="muted">Paket ini belum berisi soal.</p>'}` : "";
+  if (pack) panel.querySelector("#packageTitle").value = pack.title;
 }
 
 async function sendAdminRequest(form, payload, button) {
@@ -520,12 +536,15 @@ async function sendAdminRequest(form, payload, button) {
       throw new Error("Server tidak mengembalikan hasil unggahan (HTTP " + response.status + "). Coba lagi.");
     }
     if (!response.ok) throw new Error(result?.message || "Impor gagal (HTTP " + response.status + ").");
-    if (!result || (!result.removed && !Number.isInteger(result.count))) {
+    const imported = Number.isInteger(result?.count);
+    if (!imported && !result?.removed && !result?.renamed && !result?.removedPackage) {
       throw new Error("Server belum mengonfirmasi perubahan. Periksa daftar paket sebelum mencoba lagi.");
     }
-    if (!result.removed) form.reset();
+    if (imported) form.reset();
     status.className = "feedback good";
-    status.textContent = result.removed ? "Soal berhasil dihapus." : result.duplicate
+    status.textContent = result.removedPackage ? "Paket berhasil dihapus."
+      : result.renamed ? "Nama paket berhasil disimpan."
+      : result.removed ? "Soal berhasil dihapus." : result.duplicate
       ? "Soal yang sama sudah tersimpan di paket ini."
       : `${result.count} soal berhasil diterbitkan.`;
     await loadBank();
@@ -541,6 +560,30 @@ async function sendAdminRequest(form, payload, button) {
     button.disabled = false;
     status.focus();
   }
+}
+
+function changePackage(button, mode) {
+  const form = main.querySelector("#importForm");
+  const key = form.elements.adminKey;
+  if (!key.value.trim()) {
+    key.reportValidity();
+    key.focus();
+    return;
+  }
+  const pack = availablePackages().find(item => item.id === form.elements.target.value);
+  if (!pack) return;
+  const payload = new FormData();
+  payload.set("mode", mode);
+  payload.set("target", pack.id);
+  if (mode === "rename-package") {
+    const input = main.querySelector("#packageTitle");
+    input.value = input.value.trim();
+    if (!input.reportValidity()) return;
+    payload.set("title", input.value);
+  } else if (!window.confirm(`Hapus paket “${pack.title}” beserta seluruh soalnya dari daftar semua pengguna?`)) {
+    return;
+  }
+  sendAdminRequest(form, payload, button);
 }
 
 function removeQuestion(button, questionId) {
@@ -632,6 +675,7 @@ main.addEventListener("click", event => {
   if (action === "home") return home();
   if (action === "reload-bank") return loadBank();
   if (action === "delete-question") return removeQuestion(button, id);
+  if (action === "rename-package" || action === "delete-package") return changePackage(button, action);
   if (action === "open") return openPackage(id);
   if (action === "filter") {
     filter = id;
