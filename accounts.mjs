@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { get, put } from "@vercel/blob";
+import { BlobNotFoundError, get, head, put } from "@vercel/blob";
 
 const derive = promisify(scrypt);
 const root = "latihan-soal/accounts-v1/";
@@ -19,10 +19,19 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 const sign = (purpose, value) => createHmac("sha256", process.env.ADMIN_KEY.trim()).update(purpose + ":" + value).digest("hex");
 const same = (a, b) => timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
 
-async function read(path) {
+async function read(path, forWrite = false) {
+  let metadata;
+  if (forWrite) {
+    try {
+      metadata = await head(path);
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return null;
+      throw error;
+    }
+  }
   const blob = await get(path, { access: "private", useCache: false });
   if (!blob) return null;
-  return { value: await new Response(blob.stream).json(), etag: blob.blob.etag };
+  return { value: await new Response(blob.stream).json(), etag: metadata?.etag };
 }
 
 function write(path, value, existing) {
@@ -75,7 +84,7 @@ async function limitAuth(request) {
   const window = Math.floor(Date.now() / 600000);
   const path = root + "limits/" + sign("rate", ip) + ".json";
   for (let attempt = 0; attempt < 3; attempt++) {
-    const old = await read(path);
+    const old = await read(path, true);
     const count = old?.value.window === window ? old.value.count : 0;
     if (count >= 15) return false;
     try {
@@ -134,7 +143,7 @@ export async function handleAccount(request, authorized) {
       if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat mengubah kode masuk." }, 403);
       const code = typeof data.code === "string" ? data.code.trim() : "";
       if (code.length < 8 || code.length > 64) return answer({ message: "Kode akses harus 8–64 karakter." }, 400);
-      await write(settingsPath, { code: sign("access", code) }, await read(settingsPath));
+      await write(settingsPath, { code: sign("access", code) }, await read(settingsPath, true));
       return answer({ configured: true });
     }
     if (action === "set-role") {
@@ -144,7 +153,7 @@ export async function handleAccount(request, authorized) {
       if (!["member", "moderator"].includes(data.role) || id === session.id) return answer({ message: "Pilih akun member atau moderator." }, 400);
       if (!await read(userPath(id))) return answer({ message: "Username belum terdaftar." }, 404);
       const path = moderatorPath(id);
-      await write(path, { role: data.role }, await read(path));
+      await write(path, { role: data.role }, await read(path, true));
       return answer({ role: data.role });
     }
     if (action === "logout") return answer({}, 200, sessionHeaders());
@@ -155,7 +164,7 @@ export async function handleAccount(request, authorized) {
       }
       const path = root + "progress/" + session.id + ".json";
       for (let attempt = 0; attempt < 4; attempt++) {
-        const previous = await read(path);
+        const previous = await read(path, true);
         const packages = previous?.value ?? {};
         const current = packages[data.packageId];
         if (current?.version !== data.version) return answer({ message: "Progres paket ini sudah berubah di perangkat lain. Masuk ulang untuk memuat versi terbaru." }, 409);
