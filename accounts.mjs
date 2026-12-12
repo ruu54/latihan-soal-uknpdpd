@@ -101,6 +101,37 @@ export async function specialGroups() {
   return (await read(specialGroupsPath))?.value ?? [];
 }
 
+export async function saveSpecialTag(tag, name) {
+  const code = typeof tag === "string" ? tag.trim().toUpperCase() : "";
+  if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(code) || (name !== undefined && (!name || name.length > 80))) {
+    return { message: "Tag harus 2–40 karakter berupa huruf, angka, atau tanda hubung.", status: 400 };
+  }
+  const id = code.toLowerCase();
+  const entryCode = (await read(settingsPath))?.value.code;
+  if (entryCode === sign("access", code) || entryCode === sign("access", id)) {
+    return { message: "Tag khusus harus berbeda dari kode masuk aplikasi.", status: 400 };
+  }
+  const codeHash = sign("special-code", code);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await read(specialGroupsPath, true);
+    const groups = current?.value ?? [];
+    const old = groups.find(group => group.id === id);
+    if (old?.tag && name === undefined) return { id, name: old.name };
+    if (groups.some(group => group.id !== id && same(group.codeHash, codeHash))) {
+      return { message: "Tag bentrok dengan kode kelompok lain.", status: 409 };
+    }
+    if (!old && groups.length >= 50) return { message: "Maksimal 50 kelompok akses.", status: 400 };
+    const group = { id, name: name ?? old?.name ?? code, codeHash, tag: true };
+    if (old?.legacyCodeHash || (old && !old.tag)) group.legacyCodeHash = old.legacyCodeHash ?? old.codeHash;
+    try {
+      await write(specialGroupsPath, [...groups.filter(item => item.id !== id), group], current);
+      return { id, name: group.name };
+    } catch (error) {
+      if (attempt === 2) throw error;
+    }
+  }
+}
+
 export async function specialGrants(session) {
   if (session?.kind !== "user") return new Set();
   const prefix = specialGrantPrefix(session.id);
@@ -173,38 +204,19 @@ export async function handleAccount(request, authorized) {
       if (action === "special-groups") {
         return answer({ groups: (await specialGroups()).map(({ id, name }) => ({ id, name })) });
       }
-      const id = typeof data.id === "string" ? data.id.trim().toLowerCase() : "";
-      const name = typeof data.name === "string" ? data.name.trim() : "";
-      const code = typeof data.code === "string" ? data.code.trim() : "";
-      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || !name || name.length > 80 || code.length < 8 || code.length > 64) {
-        return answer({ message: "Isi ID kelompok yang valid, nama, dan kode 8–64 karakter." }, 400);
-      }
-      if ((await read(settingsPath))?.value.code === sign("access", code)) {
-        return answer({ message: "Kode khusus harus berbeda dari kode masuk aplikasi." }, 400);
-      }
-      const codeHash = sign("special-code", code);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const current = await read(specialGroupsPath, true);
-        const groups = current?.value ?? [];
-        if (groups.some(group => group.id !== id && same(group.codeHash, codeHash))) {
-          return answer({ message: "Kode sudah dipakai oleh kelompok lain." }, 409);
-        }
-        if (groups.length >= 50 && !groups.some(group => group.id === id)) return answer({ message: "Maksimal 50 kelompok akses." }, 400);
-        try {
-          await write(specialGroupsPath, [...groups.filter(group => group.id !== id), { id, name, codeHash }], current);
-          return answer({ id, name });
-        } catch (error) {
-          if (attempt === 2) throw error;
-        }
-      }
+      const name = typeof data.name === "string" ? data.name.trim() || undefined : undefined;
+      const result = await saveSpecialTag(data.id, name);
+      return answer(result, result.status ?? 200);
     }
     if (action === "redeem-special") {
       if (session?.kind !== "user") return answer({ message: "Masuk dengan akun member untuk redeem kode." }, 401);
       const code = typeof data.code === "string" ? data.code.trim() : "";
-      if (code.length < 8 || code.length > 64) return answer({ message: "Kode khusus tidak valid." }, 400);
+      if (code.length < 2 || code.length > 64) return answer({ message: "Kode khusus tidak valid." }, 400);
       if (!await limitAuth(request)) return answer({ message: "Terlalu banyak percobaan. Coba lagi dalam beberapa menit." }, 429);
       const codeHash = sign("special-code", code);
-      const group = (await specialGroups()).find(item => same(item.codeHash, codeHash));
+      const groups = await specialGroups();
+      const group = groups.find(item => (!item.tag && same(item.codeHash, codeHash)) || (item.legacyCodeHash && same(item.legacyCodeHash, codeHash))) ??
+        groups.find(item => item.tag && same(item.codeHash, sign("special-code", code.toUpperCase())));
       if (!group) return answer({ message: "Kode khusus tidak valid." }, 403);
       const path = specialGrantPrefix(session.id) + group.id + ".json";
       if (!await read(path)) {
@@ -220,7 +232,7 @@ export async function handleAccount(request, authorized) {
       if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat mengubah kode masuk." }, 403);
       const code = typeof data.code === "string" ? data.code.trim() : "";
       if (code.length < 8 || code.length > 64) return answer({ message: "Kode akses harus 8–64 karakter." }, 400);
-      if ((await specialGroups()).some(group => same(group.codeHash, sign("special-code", code)))) {
+      if ((await specialGroups()).some(group => same(group.codeHash, sign("special-code", group.tag ? code.toUpperCase() : code)) || (group.legacyCodeHash && same(group.legacyCodeHash, sign("special-code", code))))) {
         return answer({ message: "Kode masuk harus berbeda dari kode khusus." }, 400);
       }
       await write(settingsPath, { code: sign("access", code) }, await read(settingsPath, true));
