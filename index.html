@@ -451,7 +451,7 @@ function renderSpecial() {
   else if (account?.kind !== "user") content = account
     ? '<p>Keluar dari sesi tamu, lalu masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn" data-action="open-account">Akun tamu</button></div>'
     : '<p>Masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn primary" data-action="open-account">Masuk atau daftar</button></div>';
-  else if (redeem) content = '<form id="redeemSpecial" class="admin-form stack"><label>Kode soal khusus<input name="code" minlength="8" maxlength="64" autocomplete="off" required></label><div class="actions"><button class="btn primary" type="submit">Redeem kode</button><a class="btn" href="#soal-khusus">Buka Soal Khusus</a></div><p role="status"></p></form>';
+  else if (redeem) content = '<form id="redeemSpecial" class="admin-form stack"><label>Kode soal khusus<input name="code" minlength="2" maxlength="64" autocomplete="off" required></label><div class="actions"><button class="btn primary" type="submit">Redeem kode</button><a class="btn" href="#soal-khusus">Buka Soal Khusus</a></div><p role="status"></p></form>';
   else {
     const cards = tryout ? packages.map(pack => '<article class="card"><h2>' + escapeHtml(pack.title) + '</h2><span class="mode-status">Coming soon</span></article>') : packages.map(packageCard);
     const state = bankStatus === "error" ? '<p role="status">Paket belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>'
@@ -859,11 +859,11 @@ async function loadSpecialGroups() {
     const { groups } = await accountRequest({ action: "special-groups" });
     datalist.replaceChildren(...groups.map(group => {
       const option = document.createElement("option");
-      option.value = group.id;
+      option.value = group.id.toUpperCase();
       option.label = group.name;
       return option;
     }));
-    status.textContent = groups.length ? groups.map(group => group.id + " · " + group.name).join(" | ") : "Belum ada kelompok akses.";
+    status.textContent = groups.length ? groups.map(group => group.id.toUpperCase() + " · " + group.name).join(" | ") : "Belum ada kelompok akses.";
   } catch (error) {
     status.textContent = error.message;
   }
@@ -894,7 +894,7 @@ function placementFields(pack = {}) {
     '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>').join("");
   return '<div class="placement stack"><label>Mode<select name="packageMode">' + options(modes, pack.mode ?? "practice") +
     '</select></label><label>Akses<select name="packageAccess">' + options([["ordinary", "Biasa"], ["special", "Khusus"]], access) +
-    '</select></label><label class="group-field">ID kelompok akses<input name="groupId" list="specialGroupOptions" maxlength="40" value="' + escapeHtml(pack.groupId ?? "") + '"></label></div>';
+    '</select></label><label class="group-field">Tag / kode redeem<input name="groupId" list="specialGroupOptions" placeholder="KOMSP1" maxlength="40" value="' + escapeHtml((pack.groupId ?? "").toUpperCase()) + '"></label></div>';
 }
 
 function renderAdmin() {
@@ -961,7 +961,7 @@ function renderAdmin() {
     <section class="panel stack" aria-labelledby="adminTitle">
       ${isAdmin ? '<h2 class="question-title" id="adminTitle">Kelola Bank Soal</h2>' :
         '<h1 class="question-title" id="adminTitle" tabindex="-1">Kelola Bank Soal</h1>'}
-      ${isAdmin ? '<details class="disclosure"><summary>Kelompok Akses Khusus</summary><div class="disclosure-body stack"><p id="specialGroupList" class="muted small" role="status"></p><datalist id="specialGroupOptions"></datalist><form id="specialGroupSettings" class="admin-form stack"><label>ID kelompok<input name="id" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9\\-]{1,39}" placeholder="kelompok-a" required></label><label>Nama kelompok<input name="name" maxlength="80" required></label><label>Kode akses khusus<input name="code" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label><p class="muted small">Gunakan ID yang sama untuk memperbarui nama atau kode kelompok. Akun yang sudah membuka kelompok tetap memiliki akses.</p><div><button class="btn primary" type="submit">Simpan kelompok</button></div><p role="status"></p></form></div></details>' : ""}
+      ${isAdmin ? '<details class="disclosure"><summary>Kelompok Akses Khusus</summary><div class="disclosure-body stack"><p id="specialGroupList" class="muted small" role="status"></p><datalist id="specialGroupOptions"></datalist><form id="specialGroupSettings" class="admin-form stack"><label>Tag / kode redeem<input name="id" minlength="2" maxlength="40" placeholder="KOMSP1" required></label><label>Nama kelompok (opsional)<input name="name" maxlength="80"></label><p class="muted small">Tag juga menjadi kode redeem. Kamu bisa membuat tag langsung saat menambahkan paket khusus.</p><div><button class="btn primary" type="submit">Simpan kelompok</button></div><p role="status"></p></form></div></details>' : ""}
       <div class="actions" role="group" aria-label="Kelola bank soal">
         ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-create" aria-pressed="false">Buat Paket Baru</button>' : ""}
         <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Daftar Bank Soal</button>
