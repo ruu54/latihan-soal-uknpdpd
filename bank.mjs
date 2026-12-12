@@ -55,7 +55,7 @@ export function parseRows(rows, imagesByRow = new Map()) {
   return questions;
 }
 
-export function prepareImport(form, questions, existing, deletedIds = new Set()) {
+export function prepareImport(form, questions, existing, deletedIds = new Set(), placement) {
   const targetId = clean(form.get("target"), 90);
   const title = targetId ? "" : clean(form.get("title"), 100);
   const topic = targetId ? "" : clean(form.get("topic"), 120);
@@ -63,7 +63,7 @@ export function prepareImport(form, questions, existing, deletedIds = new Set())
   if (targetId && !existing.some(pack => pack.id === targetId)) {
     throw new InputError("Paket tujuan tidak ditemukan. Muat ulang halaman admin.");
   }
-  let signature = createHash("sha256").update(JSON.stringify({ targetId, title, topic, questions })).digest("hex");
+  let signature = createHash("sha256").update(JSON.stringify({ targetId, title, topic, questions, placement })).digest("hex");
   while (!targetId && deletedIds.has("bank-" + signature)) {
     signature = createHash("sha256").update(signature).digest("hex");
   }
@@ -72,6 +72,7 @@ export function prepareImport(form, questions, existing, deletedIds = new Set())
     packId: targetId || "bank-" + signature,
     title,
     topic,
+    placement,
     createdAt: new Date().toISOString(),
     questions: questions.map((question, index) => ({ id: signature + "-" + (index + 1), ...question }))
   };
@@ -163,7 +164,7 @@ export function collectBank(imports, deletedIds = new Set()) {
   const packages = new Map();
   const ordered = [...imports].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.importId.localeCompare(b.importId));
   for (const item of ordered) {
-    if (item.title) packages.set(item.packId, { id: item.packId, title: item.title, topic: item.topic, questions: [], lastUploadedAt: item.createdAt });
+    if (item.title) packages.set(item.packId, { id: item.packId, title: item.title, topic: item.topic, mode: "practice", groupId: null, questions: [], lastUploadedAt: item.createdAt });
   }
   const removedByPackage = new Map();
   for (const item of ordered) {
@@ -173,6 +174,7 @@ export function collectBank(imports, deletedIds = new Set()) {
       continue;
     }
     const pack = packages.get(item.packId);
+    if (pack && item.placement) Object.assign(pack, item.placement);
     if (item.removedPackage) {
       deletedIds.add(item.packId);
     } else if (pack && item.renamedTitle) {
