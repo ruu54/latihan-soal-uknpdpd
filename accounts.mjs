@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { BlobNotFoundError, get, head, put } from "@vercel/blob";
+import { BlobNotFoundError, get, head, list, put } from "@vercel/blob";
 
 const derive = promisify(scrypt);
 const root = "latihan-soal/accounts-v1/";
@@ -8,6 +8,7 @@ const settingsPath = root + "settings.json";
 const ownerPath = root + "owner.json";
 const moderatorPath = id => root + "roles/" + id + ".json";
 const userPath = id => root + "users/" + id + ".json";
+const guestLogPrefix = root + "guest-log/";
 const sessionCookie = "__Host-akupede";
 const packagePattern = /^bank-[a-f0-9]{64}$/;
 
@@ -146,6 +147,20 @@ export async function handleAccount(request, authorized) {
       await write(settingsPath, { code: sign("access", code) }, await read(settingsPath, true));
       return answer({ configured: true });
     }
+    if (action === "user-directory") {
+      if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat melihat daftar pengguna." }, 403);
+      if (!["users", "guests"].includes(data.group)) return answer({ message: "Daftar pengguna tidak dikenal." }, 400);
+      if (data.cursor !== undefined && (typeof data.cursor !== "string" || data.cursor.length > 4096)) {
+        return answer({ message: "Halaman daftar tidak valid." }, 400);
+      }
+      const prefix = data.group === "guests" ? guestLogPrefix : root + "users/";
+      const page = await list({ prefix, cursor: data.cursor, limit: 25 });
+      const entries = (await Promise.all(page.blobs.map(async blob => {
+        const item = await read(blob.pathname);
+        return item ? { name: item.value.name, date: item.value.date ?? blob.uploadedAt } : null;
+      }))).filter(Boolean);
+      return answer({ entries, cursor: page.hasMore ? page.cursor : null });
+    }
     if (action === "set-role") {
       if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat mengubah peran." }, 403);
       const username = typeof data.username === "string" ? data.username.trim().normalize("NFKC") : "";
@@ -197,7 +212,18 @@ export async function handleAccount(request, authorized) {
         return answer({ message: "Kode akses salah." }, 403);
       }
     }
-    if (action === "guest") return answer({ kind: "guest" }, 200, openSession("guest", "Tamu"));
+    if (action === "guest") {
+      const name = typeof data.guestName === "string" ? data.guestName.trim().normalize("NFKC").replace(/ +/g, " ") : "";
+      if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .’'-]{1,39}$/u.test(name)) {
+        return answer({ message: "Isi nama tamu dengan 2–40 karakter." }, 400);
+      }
+      const date = new Date();
+      // Ascending blob paths put recent guest sessions first.
+      const stamp = String(9999999999999 - date.getTime()).padStart(13, "0");
+      const path = guestLogPrefix + stamp + "-" + randomBytes(12).toString("hex") + ".json";
+      await write(path, { name, date: date.toISOString() }, null);
+      return answer({ kind: "guest", name }, 200, openSession("guest", name));
+    }
     const name = typeof data.username === "string" ? data.username.trim().normalize("NFKC") : "";
     const password = typeof data.password === "string" ? data.password : "";
     if (!/^[\p{L}\p{N}][\p{L}\p{N}_.-]{2,29}$/u.test(name) || password.length < 8 || password.length > 128) {
