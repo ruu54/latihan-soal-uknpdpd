@@ -129,7 +129,10 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
     <form class="stack" id="profileForm">
       <label id="accountName">Username<input id="username" name="username" minlength="3" maxlength="30" autocomplete="username"></label>
       <label id="accountPassword">Password<input name="password" type="password" minlength="8" maxlength="128"></label>
-      <label id="accountCode" hidden>Kode masuk aplikasi<input name="code" type="password" maxlength="64" autocomplete="off"></label>
+      <div id="accountCode" hidden>
+        <label>Kode akses<input name="code" type="password" maxlength="64" autocomplete="off"></label>
+        <p class="muted small" id="registrationCodeHelp" hidden>Kode akses cukup dimasukkan sekali saat daftar. Setelah itu, masuk dengan username dan password.</p>
+      </div>
       <div class="actions"><button class="btn primary" type="submit">Masuk</button></div>
     </form>
     <div class="actions">
@@ -680,6 +683,10 @@ function renderExplanations(question) {
 
 function selectAccountMode(mode) {
   accountMode = mode;
+  const codeHelp = document.querySelector("#registrationCodeHelp");
+  codeHelp.hidden = mode !== "register";
+  if (mode === "register") profileForm.elements.code.setAttribute("aria-describedby", codeHelp.id);
+  else profileForm.elements.code.removeAttribute("aria-describedby");
   document.querySelector("#registrationHelp").hidden = Boolean(account) || mode !== "register";
   for (const button of document.querySelectorAll("[data-account-mode]")) {
     button.setAttribute("aria-pressed", String(button.dataset.accountMode === mode));
