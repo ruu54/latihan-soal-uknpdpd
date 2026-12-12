@@ -736,7 +736,7 @@ function renderResult() {
     <section class="panel stack" aria-labelledby="reviewTitle">
       <h2 id="reviewTitle">Pembahasan</h2>
       <div class="actions" role="group" aria-label="Filter pembahasan">
-        ${[["all","Semua"],["incorrect","Salah"],["blank","Kosong"]].map(([id, title]) =>
+        ${[["all","Semua"],["incorrect","Salah"]].map(([id, title]) =>
           `<button class="btn filter" aria-pressed="${filter === id}" data-action="filter" data-id="${id}">${title}</button>`).join("")}
       </div>
       ${visible.map(id => renderReview(result, questionById(currentPackage, result, id))).join("") || '<p class="muted">Tidak ada soal pada filter ini.</p>'}
