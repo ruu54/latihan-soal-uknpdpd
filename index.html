@@ -71,9 +71,10 @@ h3{font-size:21px;letter-spacing:-.02em}
 fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .option{display:flex;gap:11px;align-items:center;border:1px solid var(--line);padding:11px 13px;border-radius:10px;cursor:pointer}
 .option input{margin:0;accent-color:var(--green)}
-.option:has(input:checked),.nav-current{background:var(--mint);border-color:var(--green)}
+.option:not(.incorrect):has(input:checked),.nav-current{background:var(--mint);border-color:var(--green)}
 .option.correct,.good{background:var(--mint);color:var(--green)}
 .option.incorrect,.bad{background:var(--pink);color:var(--red)}
+.option.incorrect{border-color:var(--red)}
 .warning{background:var(--cream);color:var(--gold)}
 .letter{font-weight:750}
 .feedback{padding:13px;border-radius:10px}
