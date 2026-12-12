@@ -136,7 +136,11 @@ export async function specialGrants(session) {
   if (session?.kind !== "user") return new Set();
   const prefix = specialGrantPrefix(session.id);
   const { blobs } = await list({ prefix, limit: 100 });
-  return new Set(blobs.map(blob => blob.pathname.slice(prefix.length, -5)));
+  const active = await Promise.all(blobs.map(async blob => {
+    const grant = await read(blob.pathname);
+    return grant && !grant.value.revokedAt ? blob.pathname.slice(prefix.length, -5) : null;
+  }));
+  return new Set(active.filter(Boolean));
 }
 
 async function limitAuth(request) {
@@ -219,11 +223,15 @@ export async function handleAccount(request, authorized) {
         groups.find(item => item.tag && same(item.codeHash, sign("special-code", code.toUpperCase())));
       if (!group) return answer({ message: "Kode khusus tidak valid." }, 403);
       const path = specialGrantPrefix(session.id) + group.id + ".json";
-      if (!await read(path)) {
+      const grant = await read(path);
+      if (grant?.value.revokedAt) return answer({ message: "Akses tag ini dicabut oleh admin." }, 403);
+      if (!grant) {
         try {
           await write(path, { grantedAt: new Date().toISOString() }, null);
         } catch (error) {
-          if (!await read(path)) throw error;
+          const saved = await read(path);
+          if (!saved) throw error;
+          if (saved.value.revokedAt) return answer({ message: "Akses tag ini dicabut oleh admin." }, 403);
         }
       }
       return answer({ name: group.name });
@@ -256,9 +264,33 @@ export async function handleAccount(request, authorized) {
       const entries = (await Promise.all(page.blobs.map(async blob => {
         const item = await read(blob.pathname);
         if (!item) return null;
-        return { name: item.value.name, date: [item.value.lastActiveAt, item.value.lastSessionAt, item.value.date].filter(Boolean).sort().at(-1) ?? null };
+        const entry = { name: item.value.name, date: [item.value.lastActiveAt, item.value.lastSessionAt, item.value.date].filter(Boolean).sort().at(-1) ?? null };
+        if (data.group === "guests") return entry;
+        const id = digest(item.value.name.toLocaleLowerCase("id"));
+        const [role, tags] = await Promise.all([roleFor(id), specialGrants({ kind: "user", id })]);
+        return { ...entry, role, tags: [...tags] };
       }))).filter(Boolean);
       return answer({ entries, cursor: page.hasMore ? page.cursor : null });
+    }
+    if (action === "set-account-tag") {
+      if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat mengubah tag akun." }, 403);
+      const username = typeof data.username === "string" ? data.username.trim().normalize("NFKC") : "";
+      const id = digest(username.toLocaleLowerCase("id"));
+      if (id === session.id || typeof data.enabled !== "boolean") return answer({ message: "Pilih akun member atau moderator." }, 400);
+      const groupId = typeof data.tag === "string" ? data.tag.trim().toLowerCase() : "";
+      if (!(await specialGroups()).some(group => group.id === groupId)) return answer({ message: "Tag tidak ditemukan." }, 404);
+      if (!await read(userPath(id))) return answer({ message: "Username belum terdaftar." }, 404);
+      const path = specialGrantPrefix(id) + groupId + ".json";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await read(path, true);
+        const date = new Date().toISOString();
+        try {
+          await write(path, data.enabled ? { grantedAt: date } : { revokedAt: date }, current);
+          return answer({ tag: groupId, enabled: data.enabled });
+        } catch (error) {
+          if (attempt === 2) throw error;
+        }
+      }
     }
     if (action === "set-role") {
       if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat mengubah peran." }, 403);
