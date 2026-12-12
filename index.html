@@ -805,13 +805,14 @@ function renderAdmin() {
       ${isAdmin ? '<h2 class="question-title" id="adminTitle">Kelola Bank Soal</h2>' :
         '<h1 class="question-title" id="adminTitle" tabindex="-1">Kelola Bank Soal</h1>'}
       <div class="actions" role="group" aria-label="Kelola bank soal">
-        <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
+        ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-create" aria-pressed="false">Buat Paket Baru</button>' : ""}
+        <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Daftar Bank Soal</button>
         ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>' : ""}
       </div>
       <form class="admin-form stack" id="importForm">
-        <label>Paket tujuan<select name="target" id="adminTarget"></select></label>
+        <label id="adminTargetField">Paket tujuan<select name="target" id="adminTarget" required></select></label>
         <div ${isAdmin ? "" : "hidden"}>
-        <div class="stack" id="newPackageFields">
+        <div class="stack" id="newPackageFields" hidden>
           <label>Nama paket<input name="title" maxlength="100" required></label>
           <label>Topik <span class="muted small">(opsional)</span><input name="topic" maxlength="120"></label>
         </div>
@@ -839,15 +840,18 @@ function renderAdmin() {
   updateAdminTargets();
 }
 
-function showAdminSection(reports) {
+function showAdminSection(section) {
   const panel = main.querySelector("#reportPanel");
   if (!panel) return;
-  panel.hidden = !reports;
-  main.querySelector("#importForm").hidden = reports;
-  main.querySelector('[data-action="admin-bank"]').setAttribute("aria-pressed", String(!reports));
-  main.querySelector('[data-action="admin-reports"]').setAttribute("aria-pressed", String(reports));
+  const form = main.querySelector("#importForm");
+  form.dataset.section = section;
+  panel.hidden = section !== "reports";
+  form.hidden = section === "reports";
+  for (const button of main.querySelectorAll('[data-action="admin-bank"], [data-action="admin-create"], [data-action="admin-reports"]')) {
+    button.setAttribute("aria-pressed", String(button.dataset.action === "admin-" + section));
+  }
   updateAdminTargets();
-  if (reports) loadReports(panel);
+  if (section === "reports") loadReports(panel);
 }
 
 async function loadReports(panel, cursor) {
@@ -919,7 +923,10 @@ function updateAdminTargets() {
   const target = main.querySelector("#adminTarget");
   if (!target) return;
   const previous = target.value || adminPackageId;
-  target.replaceChildren(new Option(account.role === "admin" ? "Buat paket baru" : "Pilih paket", ""));
+  const placeholder = new Option("Pilih paket", "", true, true);
+  placeholder.disabled = true;
+  placeholder.hidden = true;
+  target.replaceChildren(placeholder);
   const packages = availablePackages();
   for (const pack of packages) target.add(new Option(pack.title, pack.id));
   if (packages.some(pack => pack.id === previous)) target.value = previous;
@@ -927,11 +934,20 @@ function updateAdminTargets() {
 }
 
 function updatePackageFields(target) {
-  main.querySelector("#newPackageFields").hidden = Boolean(target.value);
-  target.form.elements.title.required = account.role === "admin" && !target.value;
+  const creating = target.form.dataset.section === "create";
+  main.querySelector("#adminTargetField").hidden = creating;
+  target.disabled = creating;
+  target.required = !creating && account.role === "admin";
+  main.querySelector("#newPackageFields").hidden = !creating;
+  target.form.elements.title.required = creating;
+  const submit = target.form.querySelector('button[type="submit"]');
+  if (submit && !target.form.dataset.saving) {
+    submit.disabled = !creating && !target.value;
+    submit.textContent = creating ? "Buat paket dan terbitkan" : "Tambah soal ke paket";
+  }
   const panel = main.querySelector("#manageQuestions");
   const pack = availablePackages().find(item => item.id === target.value);
-  panel.hidden = !pack || target.form.hidden;
+  panel.hidden = !pack || creating || target.form.hidden;
   panel.innerHTML = pack ? `${account.role === "admin" ? `<h2>Kelola paket</h2>
     <div class="admin-form stack">
       <label>Nama paket saat ini<input id="packageTitle" maxlength="100" required></label>
@@ -1062,6 +1078,8 @@ async function sendAdminRequest(form, payload, button) {
   if (account?.role !== "admin") return;
   status.className = "muted";
   status.textContent = "Menyimpan perubahan…";
+  const creating = form.dataset.section === "create";
+  form.dataset.saving = "true";
   button.disabled = true;
   try {
     const response = await fetch("/api/bank", {
@@ -1094,6 +1112,10 @@ async function sendAdminRequest(form, payload, button) {
       : `${result.count} soal berhasil diterbitkan.`;
     await loadBank();
     if (page === "admin" && result.id) {
+      if (creating && form.dataset.section === "create") {
+        history.replaceState(null, "", "#admin");
+        showAdminSection("bank");
+      }
       form.elements.target.value = result.id;
       updatePackageFields(form.elements.target);
     }
@@ -1101,7 +1123,9 @@ async function sendAdminRequest(form, payload, button) {
     status.className = "feedback bad";
     status.textContent = error.message || "Impor gagal. Coba lagi.";
   } finally {
+    delete form.dataset.saving;
     button.disabled = false;
+    if (form.isConnected) updatePackageFields(form.elements.target);
     status.focus();
   }
 }
@@ -1182,9 +1206,14 @@ main.addEventListener("submit", event => {
 
 function syncRoute() {
   const hash = location.hash;
+  if (hash === "#admin/create") {
+    go("admin");
+    if (account?.role === "admin") showAdminSection("create");
+    return;
+  }
   if (hash === "#admin/reports") {
     go("admin");
-    if (account?.role === "admin") showAdminSection(true);
+    if (account?.role === "admin") showAdminSection("reports");
     return;
   }
   if (hash.startsWith("#admin/edit/")) {
@@ -1322,11 +1351,11 @@ main.addEventListener("click", event => {
     return;
   }
   if (action === "report-question") return openReport(id);
-  if (action === "admin-bank" || action === "admin-reports") {
+  if (["admin-create", "admin-bank", "admin-reports"].includes(action)) {
     if (account?.role === "admin") {
-      const reports = action === "admin-reports";
-      history.replaceState(null, "", reports ? "#admin/reports" : "#admin");
-      showAdminSection(reports);
+      const section = action.slice("admin-".length);
+      history.replaceState(null, "", section === "bank" ? "#admin" : "#admin/" + section);
+      showAdminSection(section);
     }
     return;
   }
