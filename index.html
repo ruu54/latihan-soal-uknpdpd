@@ -880,13 +880,13 @@ function renderReportCard(report) {
       <p><strong>${escapeHtml(report.reason)}</strong> · ${escapeHtml(date)}</p>
       ${report.note ? `<p>${escapeHtml(report.note)}</p>` : ""}
       <p>${escapeHtml(report.question)}</p>
-      <div><a class="btn" href="#admin/edit/${escapeHtml(encodeURIComponent(report.packageId))}/${escapeHtml(encodeURIComponent(report.questionId))}">Edit soal terkait</a></div>
       <ol type="A">${report.options.map(option => `<li>${escapeHtml(option)}</li>`).join("")}</ol>
       <p>Kunci yang dilaporkan <strong>${escapeHtml(report.shownKey)}</strong>
         ${report.key !== report.shownKey ? `· Kunci di bank saat laporan dikirim ${escapeHtml(report.key)}` : ""}</p>
       <div class="actions">
         <label>Status <select>${statuses.map(value => `<option ${value === report.status ? "selected" : ""}>${value}</option>`).join("")}</select></label>
         <button type="button" class="btn" data-action="save-report" data-id="${escapeHtml(report.id)}">Simpan status</button>
+          <a class="btn" href="#admin/edit/${escapeHtml(encodeURIComponent(report.packageId))}/${escapeHtml(encodeURIComponent(report.questionId))}">Edit soal terkait</a>
       </div>
       <p role="status"></p>
     </div>
