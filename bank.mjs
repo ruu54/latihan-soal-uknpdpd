@@ -163,7 +163,7 @@ export function collectBank(imports, deletedIds = new Set()) {
   const packages = new Map();
   const ordered = [...imports].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.importId.localeCompare(b.importId));
   for (const item of ordered) {
-    if (item.title) packages.set(item.packId, { id: item.packId, title: item.title, topic: item.topic, questions: [] });
+    if (item.title) packages.set(item.packId, { id: item.packId, title: item.title, topic: item.topic, questions: [], lastUploadedAt: item.createdAt });
   }
   const removedByPackage = new Map();
   for (const item of ordered) {
@@ -182,6 +182,7 @@ export function collectBank(imports, deletedIds = new Set()) {
       if (index >= 0) pack.questions[index] = item.editedQuestion;
     } else if (pack && Array.isArray(item.questions)) {
       pack.questions.push(...item.questions);
+      if (item.questions.length) pack.lastUploadedAt = item.createdAt;
     }
   }
   for (const id of deletedIds) {
