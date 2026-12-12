@@ -151,6 +151,10 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
       <p>Daftar dengan username saja, tanpa email. Pilih password yang berbeda dari password akun lain dan mudah kamu ingat. Fitur lupa password belum tersedia.</p>
     </div>
     <form class="stack" id="profileForm">
+      <div id="guestNameField" hidden>
+        <label>Nama tamu<input name="guestName" minlength="2" maxlength="40" autocomplete="nickname" aria-describedby="guestNameHelp" disabled></label>
+        <p class="muted small" id="guestNameHelp">Nama tampilan dan waktu masuk dicatat dan bisa dilihat oleh admin.</p>
+      </div>
       <label id="accountName">Username<input id="username" name="username" minlength="3" maxlength="30" autocomplete="username"></label>
       <label id="accountPassword">Password<input name="password" type="password" minlength="8" maxlength="128"></label>
       <div id="accountCode" hidden>
@@ -314,7 +318,7 @@ function applyAccount(data) {
   if (data.kind === "guest") {
     try { packages = JSON.parse(sessionStorage.getItem(guestStorageKey)) ?? {}; } catch { packages = {}; }
   }
-  account = { kind: data.kind, role: data.role, name: data.kind === "guest" ? "Tamu" : data.name, packages };
+  account = { kind: data.kind, role: data.role, name: data.kind === "guest" ? (data.name || "Tamu") : data.name, packages };
 }
 
 async function restoreAccount() {
@@ -745,6 +749,7 @@ function selectAccountMode(mode) {
     button.setAttribute("aria-pressed", String(button.dataset.accountMode === mode));
   }
   for (const [selector, name, needed] of [
+    ["#guestNameField", "guestName", mode === "guest"],
     ["#accountName", "username", mode !== "guest"], ["#accountPassword", "password", mode !== "guest"],
     ["#accountCode", "code", mode !== "login"]
   ]) {
@@ -834,6 +839,22 @@ function renderAdmin() {
           <div><button class="btn" type="submit">Simpan peran</button></div>
           <p role="status"></p>
         </form>
+      </details>
+      <details class="disclosure">
+        <summary>Daftar akun terdaftar</summary>
+        <div class="disclosure-body stack" data-directory="users">
+          <ul class="manage-list" aria-label="Akun terdaftar"></ul>
+          <p class="muted small" role="status" hidden></p>
+          <div><button class="btn" type="button" data-action="user-directory">Tampilkan akun</button></div>
+        </div>
+      </details>
+      <details class="disclosure">
+        <summary>Log masuk tamu</summary>
+        <div class="disclosure-body stack" data-directory="guests">
+          <ul class="manage-list" aria-label="Sesi tamu"></ul>
+          <p class="muted small" role="status" hidden></p>
+          <div><button class="btn" type="button" data-action="user-directory">Tampilkan sesi tamu</button></div>
+        </div>
       </details>
     </section>` : ""}
     <section class="panel stack" aria-labelledby="adminTitle">
@@ -1402,10 +1423,51 @@ finishDialog.addEventListener("close", () => {
   go("result");
 });
 
+async function loadUserDirectory(button) {
+  const panel = button.closest("[data-directory]");
+  const group = panel.dataset.directory;
+  const rows = panel.querySelector("ul");
+  const status = panel.querySelector('[role="status"]');
+  status.hidden = false;
+  status.textContent = "Memuat…";
+  button.disabled = true;
+  try {
+    const { entries, cursor } = await accountRequest({ action: "user-directory", group, cursor: button.dataset.cursor });
+    const formatDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+    for (const item of entries) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = item.name;
+      row.append(name);
+      if (item.date && Number.isFinite(Date.parse(item.date))) {
+        const time = document.createElement("time");
+        time.className = "muted small";
+        time.dateTime = item.date;
+        time.textContent = formatDate.format(new Date(item.date)) + " WIB";
+        row.append(time);
+      }
+      rows.append(row);
+    }
+    status.textContent = rows.children.length ? rows.children.length + " entri ditampilkan." :
+      group === "guests" ? "Belum ada sesi tamu tercatat." : "Belum ada akun terdaftar.";
+    if (cursor) {
+      button.dataset.cursor = cursor;
+      button.textContent = "Muat lagi";
+    } else {
+      button.hidden = true;
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 main.addEventListener("click", event => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const { action, id, index } = button.dataset;
+  if (action === "user-directory") return loadUserDirectory(button);
   if (action === "open-account") return openProfile();
   if (action === "retry-sync") return flushProgress();
   if (action === "packages") {
