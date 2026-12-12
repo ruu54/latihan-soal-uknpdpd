@@ -743,7 +743,7 @@ function renderResult() {
     </section>
     <div class="actions">
       <button class="btn primary" data-action="retry" ${retryIds.length ? "" : "disabled"}>Latih ulang soal yang salah</button>
-      <button class="btn" data-action="restart" ${currentPackage.questions.length ? "" : "disabled"}>Ulangi seluruh paket</button>
+      <button class="btn" data-action="dashboard">Kembali ke dashboard</button>
     </div>
   </div>`;
 }
@@ -1745,7 +1745,7 @@ main.addEventListener("click", event => {
     restartPracticeDialog.returnValue = "";
     return restartPracticeDialog.showModal();
   }
-  if (action === "restart") return startAttempt(currentPackage.questions.map(question => question.id));
+  if (action === "dashboard") return home();
   if (action === "retry") {
     const result = record().result;
     return startAttempt(result.ids.filter(id => currentPackage.questions.some(question => question.id === id && outcome(result, question) === "incorrect")));
