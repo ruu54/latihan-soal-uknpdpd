@@ -152,6 +152,15 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 .special-card .actions{margin:0}
 .special-card .actions .btn{margin:0;width:auto;min-height:56px}
 @media(max-width:650px){.mode-grid,.study-resume,.special-card{grid-template-columns:1fr}.study-resume .btn{grid-column:1;grid-row:auto}.special-card .actions .btn{width:100%;min-height:43px}}
+.clickable-study{color:inherit;text-decoration:none;transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s}
+.clickable-study .study-arrow{color:var(--green);font-size:1.35rem;line-height:1;justify-self:end}
+.practice-mode .mode-heading{width:100%}.practice-mode .study-arrow{margin-left:auto}
+.study-resume .study-arrow{grid-column:2;grid-row:1/3}
+.practice-count{margin-top:auto;font-weight:650;color:var(--green)}
+@media(hover:hover){.clickable-study:hover{background:#e1f1e6;border-color:#80b597;box-shadow:0 9px 22px #173c2d17;transform:translateY(-2px)}}
+.clickable-study:active{background:#d3e9dc;border-color:#6d9c80;box-shadow:0 2px 5px #173c2d20;transform:translateY(1px) scale(.993)}
+@media(prefers-reduced-motion:reduce){.clickable-study{transition:none}.clickable-study:hover,.clickable-study:active{transform:none}}
+@media(max-width:650px){.study-resume .study-arrow{grid-column:2;grid-row:1}.study-resume .resume-meter{grid-column:1/-1}.study-resume.clickable-study{grid-template-columns:minmax(0,1fr) auto}}
 </style>
 </head>
 <body>
@@ -428,6 +437,18 @@ function render() {
   }
 }
 
+function ordinaryPracticeCount() {
+  if (!account || bankStatus !== "ready") return "";
+  let answered = 0;
+  let total = 0;
+  for (const pack of ordinaryPracticePackages()) {
+    const progress = account.packages[pack.id];
+    total += pack.questions.length;
+    answered += pack.questions.filter(question => progress?.attempt?.checked[question.id] || progress?.result?.checked[question.id]).length;
+  }
+  return '<p class="practice-count">' + answered + ' dari ' + total + ' soal dikerjakan</p>';
+}
+
 function homeResume() {
   if (!account || bankStatus !== "ready") return "";
   let previousId;
@@ -442,12 +463,12 @@ function homeResume() {
   const saved = attempts.find(item => item.pack.id === previousId) ??
     [...attempts].sort((a, b) => b.done - a.done)[0];
   if (!saved) return "";
-  return `<section class="panel study-resume" aria-labelledby="resumeTitle">
-    <div><h2 id="resumeTitle">Lanjutkan Latihan</h2><p>${escapeHtml(saved.pack.title)}</p></div>
+  return `<a class="panel study-resume clickable-study" href="${saved.pack.special || saved.pack.groupId ? "#soal-khusus" : "#latihan"}" aria-labelledby="resumeTitle resumePackage" data-action="resume-home" data-id="${escapeHtml(saved.pack.id)}">
+    <div><h2 id="resumeTitle">Lanjutkan Latihan</h2><p id="resumePackage">${escapeHtml(saved.pack.title)}</p></div>
     <div class="resume-meter"><span class="muted small">${saved.done}/${saved.total} jawaban tersimpan</span>
       <progress value="${saved.done}" max="${saved.total}" aria-label="Progres latihan"></progress></div>
-    <button class="btn primary" data-action="resume-home" data-id="${escapeHtml(saved.pack.id)}">Lanjutkan</button>
-  </section>`;
+    <span class="study-arrow" aria-hidden="true">→</span>
+  </a>`;
 }
 
 function renderHome() {
@@ -460,11 +481,11 @@ function renderHome() {
     </section>
     <div id="resumeSlot">${homeResume()}</div>
     <div class="grid mode-grid">
-      <section class="card mode-card practice-mode" aria-labelledby="practiceModeTitle">
-        <div class="mode-heading"><span class="mode-icon" aria-hidden="true">✓</span><h2 id="practiceModeTitle">Latihan Soal</h2></div>
+      <a class="card mode-card practice-mode clickable-study" href="#latihan" aria-labelledby="practiceModeTitle">
+        <div class="mode-heading"><span class="mode-icon" aria-hidden="true">✓</span><h2 id="practiceModeTitle">Latihan Soal</h2><span class="study-arrow" aria-hidden="true">→</span></div>
         <p class="muted">Kerjakan soal sesuai ritmemu dan lihat pembahasan setiap kali menyimpan jawaban.</p>
-        <a class="btn primary" href="#latihan">Lihat paket latihan</a>
-      </section>
+        <div id="practiceCount">${ordinaryPracticeCount()}</div>
+      </a>
       <section class="card mode-card" aria-labelledby="tryOutModeTitle">
         <div class="mode-heading"><span class="mode-icon" aria-hidden="true">◷</span><h2 id="tryOutModeTitle">Try Out</h2></div>
         <p class="muted">Simulasi ujian dengan batas waktu dan pembahasan di akhir.</p>
@@ -937,6 +958,8 @@ async function loadBank() {
   if (page === "home") {
     const slot = main.querySelector("#resumeSlot");
     if (slot) slot.innerHTML = homeResume();
+    const count = main.querySelector("#practiceCount");
+    if (count) count.innerHTML = ordinaryPracticeCount();
   }
   if (page === "admin" && location.hash.startsWith("#admin/edit/")) syncRoute();
   else if (page === "admin") updateAdminTargets();
@@ -1692,7 +1715,7 @@ async function loadUserDirectory(button) {
 }
 
 main.addEventListener("click", event => {
-  const button = event.target.closest("button[data-action]");
+  const button = event.target.closest('button[data-action], a[data-action="resume-home"]');
   if (!button) return;
   const { action, id, index } = button.dataset;
   if (action === "user-directory") return loadUserDirectory(button);
@@ -1728,6 +1751,8 @@ main.addEventListener("click", event => {
   if (action === "delete-question") return saveQuestionEditor(button.form, true);
   if (["rename-package", "delete-package", "package-placement"].includes(action)) return changePackage(button, action);
   if (action === "resume-home") {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
     const pack = availablePackages().find(item => item.id === id);
     if (!pack || pack.mode === "tryout") return;
     history.pushState(null, "", pack.special || pack.groupId ? "#soal-khusus" : "#latihan");
