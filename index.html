@@ -500,7 +500,6 @@ function renderQuiz() {
     <div class="stack">
     <section class="panel stack" aria-labelledby="questionTitle">
       <div class="row"><span class="muted small">${escapeHtml(currentPackage.title)} · Soal ${attempt.cursor + 1} dari ${attempt.ids.length}</span>
-        <button class="btn" data-action="flag" aria-pressed="${Boolean(attempt.flagged[question.id])}" aria-label="Tandai ragu">${attempt.flagged[question.id] ? "★ Ditandai ragu" : "☆ Tandai ragu"}</button>
       </div>
       <h1 class="question-title" id="questionTitle" tabindex="-1">${escapeHtml(question.text)}</h1>
       ${renderQuestionImage(question)}
@@ -509,9 +508,7 @@ function renderQuiz() {
       </fieldset>
     </section>
     ${!checked ? `<div class="panel row question-actions">
-      <button class="btn" data-action="previous" ${attempt.cursor === 0 ? "disabled" : ""}>← Sebelumnya</button>
       <button class="btn primary" id="checkAnswer" data-action="check" ${attempt.answers[question.id] === undefined ? "disabled" : ""}>Simpan jawaban</button>
-      ${attempt.cursor < attempt.ids.length - 1 ? '<button class="btn" data-action="next" disabled>Selanjutnya →</button>' : ""}
     </div>` : ""}
     <aside class="panel stack" aria-labelledby="explanationTitle">
       <h2 id="explanationTitle">Pembahasan jawaban</h2>
@@ -529,13 +526,11 @@ function renderQuiz() {
       <h2 id="numbersTitle">Nomor soal</h2>
       <nav class="jump" aria-label="Nomor soal">${attempt.ids.map((id, index) => {
         const saved = Boolean(attempt.checked[id]);
-        const flagged = Boolean(attempt.flagged[id]);
         const numberedQuestion = saved && questionById(currentPackage, attempt, id);
         const incorrect = numberedQuestion && outcome(attempt, numberedQuestion) === "incorrect";
         const status = incorrect ? "Jawaban salah" : saved ? "Tersimpan" : "Belum tersimpan";
-        const label = flagged ? status + ", ditandai ragu" : status;
-        const style = incorrect ? "nav-incorrect" : flagged ? "warning" : saved ? "nav-current" : "";
-        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${label}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
+        const style = incorrect ? "nav-incorrect" : saved ? "nav-current" : "";
+        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
       }).join("")}</nav>
       <button class="btn" data-action="finish">Akhiri latihan</button>
     </aside>
@@ -1391,12 +1386,6 @@ main.addEventListener("click", event => {
   if (action === "previous") return moveTo(attempt.cursor - 1);
   if (action === "next" && attempt.checked[questionId] && attempt.cursor < attempt.ids.length - 1) return moveTo(attempt.cursor + 1);
   if (action === "jump" && canJump(attempt, Number(index))) return moveTo(Number(index));
-  if (action === "flag") {
-    attempt.flagged[questionId] = !attempt.flagged[questionId];
-    save();
-    render();
-    main.querySelector('[data-action="flag"]').focus();
-  }
   if (action === "check" && attempt.answers[questionId] !== undefined && !attempt.checked[questionId]) {
     attempt.checked[questionId] = true;
     save();
