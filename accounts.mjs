@@ -43,6 +43,19 @@ function write(path, value, existing) {
   });
 }
 
+async function recordLastSession(path, lastSessionAt) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const current = await read(path, true);
+      if (!current || current.value.lastSessionAt >= lastSessionAt) return;
+      await write(path, { ...current.value, lastSessionAt }, current);
+      return;
+    } catch {
+      if (attempt === 2) console.warn("Unable to record last account session");
+    }
+  }
+}
+
 function sessionHeaders(session) {
   const prefix = sessionCookie + "=";
   const suffix = "; Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -157,7 +170,7 @@ export async function handleAccount(request, authorized) {
       const page = await list({ prefix, cursor: data.cursor, limit: 25 });
       const entries = (await Promise.all(page.blobs.map(async blob => {
         const item = await read(blob.pathname);
-        return item ? { name: item.value.name, date: item.value.date ?? blob.uploadedAt } : null;
+        return item ? { name: item.value.name, date: data.group === "guests" ? item.value.date : item.value.lastSessionAt ?? null } : null;
       }))).filter(Boolean);
       return answer({ entries, cursor: page.hasMore ? page.cursor : null });
     }
@@ -237,7 +250,7 @@ export async function handleAccount(request, authorized) {
       const salt = randomBytes(16).toString("hex");
       const hash = (await derive(password, salt, 64)).toString("hex");
       try {
-        await write(path, { name, salt, hash }, null);
+        await write(path, { name, salt, hash, lastSessionAt: new Date().toISOString() }, null);
       } catch (error) {
         if (await read(path)) return answer({ message: "Username sudah dipakai." }, 409);
         throw error;
@@ -248,6 +261,7 @@ export async function handleAccount(request, authorized) {
     const hash = (await derive(password, old?.value.salt ?? "unused-account-salt", 64)).toString("hex");
     if (!old || !same(hash, old.value.hash)) return answer({ message: "Username atau password salah." }, 401);
     if (action === "bootstrap") await write(ownerPath, { id }, null);
+    await recordLastSession(path, new Date().toISOString());
     const packages = (await read(root + "progress/" + id + ".json"))?.value ?? {};
     return answer({ kind: "user", name: old.value.name, role: await roleFor(id), packages }, 200, openSession("user", old.value.name, id));
   } catch (error) {
