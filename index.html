@@ -736,7 +736,8 @@ async function loadBank() {
     bankStatus = "error";
   }
   if (page === "practice") render();
-  if (page === "admin") updateAdminTargets();
+  if (page === "admin" && location.hash.startsWith("#admin/edit/")) syncRoute();
+  else if (page === "admin") updateAdminTargets();
 }
 
 function renderAdmin() {
@@ -860,6 +861,7 @@ function renderReportCard(report) {
       <p><strong>${escapeHtml(report.reason)}</strong> · ${escapeHtml(date)}</p>
       ${report.note ? `<p>${escapeHtml(report.note)}</p>` : ""}
       <p>${escapeHtml(report.question)}</p>
+      <div><a class="btn" href="#admin/edit/${escapeHtml(encodeURIComponent(report.packageId))}/${escapeHtml(encodeURIComponent(report.questionId))}">Edit soal terkait</a></div>
       <ol type="A">${report.options.map(option => `<li>${escapeHtml(option)}</li>`).join("")}</ol>
       <p>Kunci yang dilaporkan <strong>${escapeHtml(report.shownKey)}</strong>
         ${report.key !== report.shownKey ? `· Kunci di bank saat laporan dikirim ${escapeHtml(report.key)}` : ""}</p>
@@ -932,12 +934,13 @@ function openQuestionEditor(packageId, questionId) {
   adminPackageId = packageId;
   editorQuestion = { pack, question: pack.questions[index], number: index + 1 };
   go("question-editor");
+  return true;
 }
 
 function renderQuestionEditor() {
   const { pack, question, number } = editorQuestion;
   main.innerHTML = `<div class="narrow stack">
-    <div><button class="btn" type="button" data-action="close-editor">← Kembali ke daftar soal</button></div>
+    <div><button class="btn" type="button" data-action="close-editor">${location.hash.startsWith("#admin/edit/") ? "← Kembali ke laporan" : "← Kembali ke daftar soal"}</button></div>
     <section class="panel stack" aria-labelledby="editTitle">
       <h1 class="question-title" id="editTitle" tabindex="-1">Edit soal ${number}</h1>
       <p class="muted">${escapeHtml(pack.title)}</p>
@@ -1015,6 +1018,7 @@ async function saveQuestionEditor(form, deleting = false) {
     await loadBank();
     if (page !== "question-editor" || editorQuestion !== editing) return;
     editorQuestion = undefined;
+    if (location.hash.startsWith("#admin/edit/")) history.replaceState(null, "", "#admin");
     go("admin");
     const notice = main.querySelector("#importStatus");
     notice.className = "feedback good";
@@ -1152,7 +1156,22 @@ main.addEventListener("submit", event => {
 });
 
 function syncRoute() {
-  if (location.hash === "#admin") return go("admin");
+  const hash = location.hash;
+  if (hash === "#admin/reports") {
+    go("admin");
+    if (account?.role === "admin") showAdminSection(true);
+    return;
+  }
+  if (hash.startsWith("#admin/edit/")) {
+    const [, , packId, questionId] = hash.split("/");
+    if (canManage() && bankStatus === "ready" && openQuestionEditor(packId, questionId)) return;
+    go("admin");
+    if (canManage() && bankStatus !== "loading") {
+      main.insertAdjacentHTML("afterbegin", '<p class="feedback warning" role="status">Soal terkait belum bisa dibuka. Soal mungkin sudah dihapus atau bank soal gagal dimuat.</p>');
+    }
+    return;
+  }
+  if (hash === "#admin") return go("admin");
   go(location.hash === "#latihan" ? "practice" : "home");
 }
 
@@ -1279,7 +1298,11 @@ main.addEventListener("click", event => {
   }
   if (action === "report-question") return openReport(id);
   if (action === "admin-bank" || action === "admin-reports") {
-    if (account?.role === "admin") showAdminSection(action === "admin-reports");
+    if (account?.role === "admin") {
+      const reports = action === "admin-reports";
+      history.replaceState(null, "", reports ? "#admin/reports" : "#admin");
+      showAdminSection(reports);
+    }
     return;
   }
   if (action === "reload-reports" || action === "more-reports") return loadReports(main.querySelector("#reportPanel"), button.dataset.cursor);
@@ -1288,6 +1311,10 @@ main.addEventListener("click", event => {
   if (action === "edit-question") return openQuestionEditor(adminPackageId, id);
   if (action === "close-editor") {
     editorQuestion = undefined;
+    if (location.hash.startsWith("#admin/edit/")) {
+      location.hash = "admin/reports";
+      return;
+    }
     return go("admin");
   }
   if (action === "delete-question") return saveQuestionEditor(button.form, true);
