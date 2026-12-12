@@ -216,7 +216,8 @@ export async function handleAccount(request, authorized) {
     const packages = (await read(root + "progress/" + id + ".json"))?.value ?? {};
     return answer({ kind: "user", name: old.value.name, role: await roleFor(id), packages }, 200, openSession("user", old.value.name, id));
   } catch (error) {
-    console.error("Account request failed", error.name);
+    const reason = String(error.message ?? "").replace(/https?:\/\/\S+/g, "[URL]").replace(/[a-z0-9_-]{24,}/gi, "[id]").slice(0, 180);
+    console.error("Account request failed", error.name, reason);
     return answer({ message: "Layanan akun belum dapat memproses permintaan. Coba lagi." }, 503);
   }
 }
