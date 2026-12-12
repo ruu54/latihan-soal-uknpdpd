@@ -780,13 +780,9 @@ function renderAdmin() {
   const isAdmin = account.role === "admin";
   main.innerHTML = `<div class="narrow stack">
     <div><button class="btn" data-action="packages">← Semua paket</button></div>
-    <section class="panel stack" aria-labelledby="adminTitle">
-      <h1 id="adminTitle" class="question-title" tabindex="-1">Kelola bank soal</h1>
-      <div class="actions" role="group" aria-label="Bagian admin">
-        <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
-        ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>' : ""}
-      </div>
-      ${isAdmin ? `<details class="disclosure">
+    ${isAdmin ? `<section class="panel stack" aria-labelledby="generalSettingsTitle">
+      <h1 id="generalSettingsTitle" class="question-title" tabindex="-1">General Settings</h1>
+      <details class="disclosure">
         <summary>Kode masuk aplikasi</summary>
         <form class="admin-form stack disclosure-body" id="accessSettings">
           <label>Kode baru<input name="code" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label>
@@ -803,7 +799,15 @@ function renderAdmin() {
           <div><button class="btn" type="submit">Simpan peran</button></div>
           <p role="status"></p>
         </form>
-      </details>` : ""}
+      </details>
+    </section>` : ""}
+    <section class="panel stack" aria-labelledby="adminTitle">
+      ${isAdmin ? '<h2 class="question-title" id="adminTitle">Kelola Bank Soal</h2>' :
+        '<h1 class="question-title" id="adminTitle" tabindex="-1">Kelola Bank Soal</h1>'}
+      <div class="actions" role="group" aria-label="Kelola bank soal">
+        <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
+        ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>' : ""}
+      </div>
       <form class="admin-form stack" id="importForm">
         <label>Paket tujuan<select name="target" id="adminTarget"></select></label>
         <div ${isAdmin ? "" : "hidden"}>
@@ -820,9 +824,8 @@ function renderAdmin() {
         </div>
         <p id="importStatus" role="status" tabindex="-1"></p>
       </form>
-    </section>
-    <section class="panel stack" id="manageQuestions" aria-label="Daftar soal paket" hidden></section>
-    <section class="panel stack" id="reportPanel" aria-labelledby="reportPanelTitle" hidden>
+    <section class="stack" id="manageQuestions" aria-label="Daftar soal paket" hidden></section>
+    <section class="stack" id="reportPanel" aria-labelledby="reportPanelTitle" hidden>
       <h2 id="reportPanelTitle">Laporan Soal</h2>
       <p id="reportListStatus" role="status"></p>
       <div class="stack" id="reportList"></div>
@@ -830,6 +833,7 @@ function renderAdmin() {
         <button type="button" class="btn" data-action="reload-reports">Muat ulang</button>
         <button type="button" class="btn" data-action="more-reports" hidden>Laporan berikutnya</button>
       </div>
+    </section>
     </section>
   </div>`;
   updateAdminTargets();
