@@ -20,7 +20,7 @@ const sign = (purpose, value) => createHmac("sha256", process.env.ADMIN_KEY.trim
 const same = (a, b) => timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
 
 async function read(path) {
-  const blob = await get(path, { access: "private", headers: { "Cache-Control": "no-cache" } });
+  const blob = await get(path, { access: "private", useCache: false });
   if (!blob) return null;
   return { value: await new Response(blob.stream).json(), etag: blob.blob.etag };
 }
