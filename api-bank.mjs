@@ -52,7 +52,8 @@ async function visibleBank(bank, session, role) {
   if (role === "admin") return bank;
   const grants = bank.packages.some(pack => pack.groupId) ? await specialGrants(session) : new Set();
   return { packages: bank.packages.filter(pack => !pack.groupId || grants.has(pack.groupId))
-    .map(pack => pack.mode === "tryout" ? { ...pack, questionCount: pack.questions.length, questions: [] } : pack) };
+    .map(({ groupId, ...pack }) => ({ ...pack, special: Boolean(groupId),
+      ...(pack.mode === "tryout" ? { questionCount: pack.questions.length, questions: [] } : {}) })) };
 }
 
 async function readRows(file) {
