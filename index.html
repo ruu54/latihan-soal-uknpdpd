@@ -134,6 +134,24 @@ dialog textarea,dialog select{font:inherit;display:block;width:100%;border:1px s
 dialog input{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:5px}
 @media(max-width:720px){.quiz-layout{grid-template-columns:1fr}.number-panel{position:static}.jump{grid-template-columns:repeat(auto-fit,minmax(37px,1fr));max-height:180px}}
 @media(max-width:650px){.wrap{padding-inline:15px}main{padding-block:26px 40px}.grid{grid-template-columns:1fr}.card,.panel{padding:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(12px,4vw,44px);padding:clamp(20px,4vw,40px)}
+.hero h1{font-size:clamp(36px,6vw,62px)}
+.hero p{margin-top:8px}
+.hero-mascot{position:relative;z-index:1;width:clamp(68px,14vw,146px);height:auto;border-radius:28%;border:1px solid #ffffff25;transform:rotate(5deg)}
+.study-resume{margin-top:16px;background:var(--mint);border-color:#b4d2c1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center}
+.study-resume .resume-meter{display:grid;gap:6px}
+.study-resume progress{width:100%;height:9px;accent-color:var(--green)}
+.study-resume .btn{grid-column:2;grid-row:1/3}
+.mode-grid{grid-template-columns:minmax(0,3fr) minmax(0,2fr);margin-top:16px}
+.practice-mode{background:#edf6ef;border-color:#c5dece}
+.mode-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:var(--mint);color:var(--green);font-size:20px}
+.mode-heading{display:flex;align-items:center;gap:10px}
+.special-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px 16px}
+.special-card h2{grid-column:1/-1}
+.special-card .actions{margin:0}
+.special-card .actions .btn{margin:0;width:auto;min-height:56px}
+@media(max-width:650px){.mode-grid,.study-resume,.special-card{grid-template-columns:1fr}.study-resume .btn{grid-column:1;grid-row:auto}.special-card .actions .btn{width:100%;min-height:43px}}
 </style>
 </head>
 <body>
@@ -410,26 +428,51 @@ function render() {
   }
 }
 
+function homeResume() {
+  if (!account || bankStatus !== "ready") return "";
+  let previousId;
+  try { previousId = localStorage.getItem("akupede-resume:" + account.kind + ":" + account.name); } catch {}
+  const attempts = availablePackages().filter(pack => pack.mode !== "tryout").flatMap(pack => {
+    const attempt = account.packages[pack.id]?.attempt;
+    if (!attempt?.ids.length) return [];
+    const currentIds = new Set(pack.questions.map(question => question.id));
+    const ids = attempt.ids.filter(id => currentIds.has(id));
+    return ids.length ? [{ pack, total: ids.length, done: ids.filter(id => attempt.checked[id]).length }] : [];
+  });
+  const saved = attempts.find(item => item.pack.id === previousId) ??
+    [...attempts].sort((a, b) => b.done - a.done)[0];
+  if (!saved) return "";
+  return `<section class="panel study-resume" aria-labelledby="resumeTitle">
+    <div><h2 id="resumeTitle">Lanjutkan Latihan</h2><p>${escapeHtml(saved.pack.title)}</p></div>
+    <div class="resume-meter"><span class="muted small">${saved.done}/${saved.total} jawaban tersimpan</span>
+      <progress value="${saved.done}" max="${saved.total}" aria-label="Progres latihan"></progress></div>
+    <button class="btn primary" data-action="resume-home" data-id="${escapeHtml(saved.pack.id)}">Lanjutkan</button>
+  </section>`;
+}
+
 function renderHome() {
+  const redeemOpen = main.querySelector("#dashboardRedeem")?.open || location.hash === "#soal-khusus/redeem";
   main.innerHTML = `
     <section class="hero" aria-labelledby="heroTitle">
-      <h1 id="heroTitle" tabindex="-1">Aku PeDe</h1>
-      <p>Latihan Soal &amp; Try Out UKNPDPD 🐾</p>
+      <div><h1 id="heroTitle" tabindex="-1">Aku PeDe</h1>
+      <p>Latihan Soal &amp; Try Out UKNPDPD 🐾</p></div>
+      <img class="hero-mascot" src="/Golden-Eyed%20Cat%20Mascot%20Icon.png" width="146" height="146" alt="">
     </section>
+    <div id="resumeSlot">${homeResume()}</div>
     <div class="grid mode-grid">
-      <section class="card mode-card" aria-labelledby="practiceModeTitle">
-        <h2 id="practiceModeTitle">Latihan Soal</h2>
+      <section class="card mode-card practice-mode" aria-labelledby="practiceModeTitle">
+        <div class="mode-heading"><span class="mode-icon" aria-hidden="true">✓</span><h2 id="practiceModeTitle">Latihan Soal</h2></div>
         <p class="muted">Kerjakan soal sesuai ritmemu dan lihat pembahasan setiap kali menyimpan jawaban.</p>
         <a class="btn primary" href="#latihan">Lihat paket latihan</a>
       </section>
       <section class="card mode-card" aria-labelledby="tryOutModeTitle">
-        <h2 id="tryOutModeTitle">Try Out</h2>
+        <div class="mode-heading"><span class="mode-icon" aria-hidden="true">◷</span><h2 id="tryOutModeTitle">Try Out</h2></div>
         <p class="muted">Simulasi ujian dengan batas waktu dan pembahasan di akhir.</p>
         <span class="mode-status">Coming soon</span>
       </section>
       <section class="card mode-card special-card" aria-labelledby="specialModeTitle">
         <h2 id="specialModeTitle">Soal Khusus</h2>
-        <details class="disclosure" id="dashboardRedeem" ${location.hash === "#soal-khusus/redeem" ? "open" : ""}>
+        <details class="disclosure" id="dashboardRedeem" ${redeemOpen ? "open" : ""}>
           <summary>Redeem Kode Soal Khusus</summary>
           <div class="disclosure-body">${renderDashboardRedeem()}</div>
         </details>
@@ -540,6 +583,7 @@ function openPackage(id) {
   }
   currentPackage = availablePackages().find(item => item.id === id);
   if (!currentPackage || currentPackage.mode === "tryout") return go(location.hash.startsWith("#soal-khusus") ? "special" : "practice");
+  try { localStorage.setItem("akupede-resume:" + account.kind + ":" + account.name, id); } catch {}
   const saved = record();
   if (saved) reconcileProgress(currentPackage, saved);
   if (saved?.attempt) {
@@ -890,6 +934,10 @@ async function loadBank() {
     bankStatus = "error";
   }
   if (page === "practice" || page === "special") render();
+  if (page === "home") {
+    const slot = main.querySelector("#resumeSlot");
+    if (slot) slot.innerHTML = homeResume();
+  }
   if (page === "admin" && location.hash.startsWith("#admin/edit/")) syncRoute();
   else if (page === "admin") updateAdminTargets();
 }
@@ -1679,6 +1727,12 @@ main.addEventListener("click", event => {
   }
   if (action === "delete-question") return saveQuestionEditor(button.form, true);
   if (["rename-package", "delete-package", "package-placement"].includes(action)) return changePackage(button, action);
+  if (action === "resume-home") {
+    const pack = availablePackages().find(item => item.id === id);
+    if (!pack || pack.mode === "tryout") return;
+    history.pushState(null, "", pack.special || pack.groupId ? "#soal-khusus" : "#latihan");
+    return openPackage(id);
+  }
   if (action === "open") return openPackage(id);
   if (action === "filter") {
     filter = id;
