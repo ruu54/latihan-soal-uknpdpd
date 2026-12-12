@@ -153,7 +153,7 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
     <form class="stack" id="profileForm">
       <div id="guestNameField" hidden>
         <label>Nama tamu<input name="guestName" minlength="2" maxlength="40" autocomplete="nickname" aria-describedby="guestNameHelp" disabled></label>
-        <p class="muted small" id="guestNameHelp">Nama tampilan dan waktu masuk dicatat dan bisa dilihat oleh admin.</p>
+        <p class="muted small" id="guestNameHelp">Nama tampilan, waktu masuk, dan waktu terakhir aktif bisa dilihat oleh admin.</p>
       </div>
       <label id="accountName">Username<input id="username" name="username" minlength="3" maxlength="30" autocomplete="username"></label>
       <label id="accountPassword">Password<input name="password" type="password" minlength="8" maxlength="128"></label>
@@ -321,12 +321,26 @@ function applyAccount(data) {
   account = { kind: data.kind, role: data.role, name: data.kind === "guest" ? (data.name || "Tamu") : data.name, packages };
 }
 
+let lastActivitySentAt = 0;
+
+function reportActivity() {
+  const now = Date.now();
+  if (!account || document.visibilityState !== "visible" || now - lastActivitySentAt < 65000) return;
+  lastActivitySentAt = now;
+  accountRequest({ action: "activity" }).catch(() => {});
+}
+
+for (const event of ["pointerdown", "keydown", "scroll", "visibilitychange"]) {
+  document.addEventListener(event, reportActivity, { passive: true, capture: true });
+}
+
 async function restoreAccount() {
   try {
     const data = await accountRequest();
     accountConfigured = data.configured;
     hasAdmin = data.hasAdmin;
     applyAccount(data);
+    reportActivity();
   } catch (error) {
     accountStatus.textContent = error.message;
   } finally {
@@ -843,7 +857,7 @@ function renderAdmin() {
       <details class="disclosure">
         <summary>Daftar akun terdaftar</summary>
         <div class="disclosure-body stack" data-directory="users">
-          <p class="muted small">Waktu sesi terakhir setiap akun (WIB).</p>
+          <p class="muted small">Aktif jika ada aktivitas dalam 3 menit terakhir. Waktu dalam WIB.</p>
           <ul class="manage-list" aria-label="Akun terdaftar"></ul>
           <p class="muted small" role="status" hidden></p>
           <div><button class="btn" type="button" data-action="user-directory">Tampilkan akun</button></div>
@@ -852,7 +866,7 @@ function renderAdmin() {
       <details class="disclosure">
         <summary>Log masuk tamu</summary>
         <div class="disclosure-body stack" data-directory="guests">
-          <p class="muted small">Waktu masuk setiap sesi tamu (WIB), terbaru di atas.</p>
+          <p class="muted small">Status aktivitas tiap sesi tamu. Sesi yang paling baru dimulai tampil di atas.</p>
           <ul class="manage-list" aria-label="Sesi tamu"></ul>
           <p class="muted small" role="status" hidden></p>
           <div><button class="btn" type="button" data-action="user-directory">Tampilkan sesi tamu</button></div>
@@ -1310,7 +1324,9 @@ profileForm.addEventListener("submit", async event => {
   try {
     const data = await accountRequest({ action: accountMode, ...fields });
     const nextPackage = pendingPackage;
+    lastActivitySentAt = 0;
     applyAccount(data);
+    reportActivity();
     profileDialog.close();
     render();
     await loadBank();
@@ -1435,6 +1451,8 @@ async function loadUserDirectory(button) {
   button.disabled = true;
   try {
     const { entries, cursor } = await accountRequest({ action: "user-directory", group, cursor: button.dataset.cursor });
+    if (!button.dataset.cursor) rows.replaceChildren();
+    const activeSince = Date.now() - 180000;
     const formatDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
     for (const item of entries) {
       const row = document.createElement("li");
@@ -1443,9 +1461,11 @@ async function loadUserDirectory(button) {
       row.append(name);
       if (item.date && Number.isFinite(Date.parse(item.date))) {
         const time = document.createElement("time");
-        time.className = "muted small";
+        const active = Date.parse(item.date) >= activeSince;
+        time.className = active ? "disclosure-badge" : "muted small";
+        if (active) time.dataset.status = "Benar";
         time.dateTime = item.date;
-        time.textContent = formatDate.format(new Date(item.date)) + " WIB";
+        time.textContent = active ? "Aktif" : "Terakhir aktif · " + formatDate.format(new Date(item.date)) + " WIB";
         row.append(time);
       } else {
         const missing = document.createElement("span");
@@ -1461,7 +1481,8 @@ async function loadUserDirectory(button) {
       button.dataset.cursor = cursor;
       button.textContent = "Muat lagi";
     } else {
-      button.hidden = true;
+      delete button.dataset.cursor;
+      button.textContent = "Perbarui status";
     }
   } catch (error) {
     status.textContent = error.message;
