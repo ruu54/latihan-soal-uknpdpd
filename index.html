@@ -502,9 +502,11 @@ function questionById(pack, attempt, id) {
 }
 
 function canJump(attempt, index) {
-  if (!Number.isInteger(index) || index < 0 || index >= attempt.ids.length) return false;
-  const nextUnsaved = attempt.ids.findIndex(id => !attempt.checked[id]);
-  return index <= attempt.cursor || nextUnsaved === -1 || index <= nextUnsaved || Boolean(attempt.checked[attempt.ids[index]]);
+  return Number.isInteger(index) && index >= 0 && index < attempt.ids.length;
+}
+
+function allAnswersSaved(attempt) {
+  return attempt.ids.every(id => attempt.checked[id]);
 }
 
 function renderQuiz() {
@@ -552,9 +554,9 @@ function renderQuiz() {
         const incorrect = numberedQuestion && outcome(attempt, numberedQuestion) === "incorrect";
         const status = incorrect ? "Jawaban salah" : saved ? "Tersimpan" : "Belum tersimpan";
         const style = incorrect ? "nav-incorrect" : saved ? "nav-current" : "";
-        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""} ${canJump(attempt, index) ? "" : "disabled"}>${index + 1}</button>`;
+        return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""}>${index + 1}</button>`;
       }).join("")}</nav>
-      <button class="btn" data-action="finish">Akhiri latihan</button>
+      <button class="btn" data-action="finish" ${allAnswersSaved(attempt) ? "" : "disabled"}>Akhiri latihan</button>
     </aside>
     </div>
   </div>`;
@@ -1348,9 +1350,7 @@ main.addEventListener("change", event => {
 finishDialog.addEventListener("close", () => {
   if (finishDialog.returnValue !== "finish" || page !== "quiz") return;
   const saved = record();
-  for (const id of saved.attempt.ids) {
-    if (!saved.attempt.checked[id]) delete saved.attempt.answers[id];
-  }
+  if (!saved?.attempt || !allAnswersSaved(saved.attempt)) return;
   saved.result = saved.attempt;
   delete saved.attempt;
   if (account?.kind === "user") {
@@ -1420,11 +1420,8 @@ main.addEventListener("click", event => {
     render();
     main.querySelector("#feedback").focus();
   }
-  if (action === "finish") {
-    const blanks = attempt.ids.filter(id => !attempt.checked[id]).length;
-    document.querySelector("#finishNote").textContent = blanks
-      ? `Ada ${blanks} jawaban yang belum disimpan dan akan dihitung kosong. Lihat hasil sekarang?`
-      : "Semua soal sudah terjawab. Lihat hasil sekarang?";
+  if (action === "finish" && allAnswersSaved(attempt)) {
+    document.querySelector("#finishNote").textContent = "Semua soal sudah terjawab. Lihat hasil sekarang?";
     finishDialog.returnValue = "";
     finishDialog.showModal();
   }
