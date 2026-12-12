@@ -28,9 +28,12 @@ h2{font-size:25px;letter-spacing:-.025em}
 h3{font-size:21px;letter-spacing:-.02em}
 .hero{position:relative;overflow:hidden;padding:clamp(28px,6vw,68px);border-radius:26px;background:#173c2d;color:#fff}
 .hero::after{content:"";position:absolute;pointer-events:none;width:320px;height:320px;right:-65px;top:-112px;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 19px,#9ed2ad30 20px 21px)}
-.hero p{color:#dcece0;margin-top:14px;position:relative;z-index:1}
+.hero p{font-size:clamp(1.125rem,2.5vw,1.5rem);color:#dcece0;margin-top:14px;position:relative;z-index:1}
 .hero h1{position:relative;z-index:1}
 .section-title{margin:34px 0 16px}
+.practice-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:34px 0 16px}
+.practice-heading .section-title{margin:0}
+.practice-heading label{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .mode-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
 .mode-card{gap:10px}
@@ -53,6 +56,7 @@ h3{font-size:21px;letter-spacing:-.02em}
 .quiz-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,320px);gap:16px;align-items:start}
 .number-panel{position:sticky;top:16px;min-width:0}
 .question-actions{border-top:1px solid var(--line);padding-top:14px}
+.question-actions #checkAnswer{width:100%}
 .explanations{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .explanations li{padding:10px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .manage-list{display:grid;gap:8px;padding:0;margin:0;list-style:none}
@@ -190,6 +194,8 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 // Gunakan ID paket dan ID soal baru ketika mengganti konten dummy dengan bank soal asli.
 let bankPackages = [];
 let bankStatus = "loading";
+let practiceSort = "latest";
+const packageTitleCollator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
 let bankRequest = 0;
 const guestStorageKey = "aku-pede-guest-v1";
 const letters = ["A", "B", "C", "D", "E"];
@@ -380,6 +386,14 @@ function renderHome() {
     </div>`;
 }
 
+function sortPracticePackages(packages, order) {
+  return [...packages].sort((a, b) => {
+    const byUpload = (b.lastUploadedAt ?? "").localeCompare(a.lastUploadedAt ?? "");
+    const byTitle = packageTitleCollator.compare(a.title, b.title);
+    return order === "title" ? byTitle || byUpload : byUpload || byTitle;
+  });
+}
+
 function renderPractice() {
   if (!account) {
     main.innerHTML = `<div class="narrow stack"><div><a class="btn" href="#">← Dashboard</a></div>
@@ -391,11 +405,19 @@ function renderPractice() {
   main.innerHTML = `
     <a class="btn" href="#">← Dashboard</a>
     <section aria-labelledby="packageTitle">
-      <h1 class="section-title question-title" id="packageTitle" tabindex="-1">Paket Latihan Soal</h1>
+      <div class="practice-heading">
+        <h1 class="section-title question-title" id="packageTitle" tabindex="-1">Paket Latihan Soal</h1>
+        ${availablePackages().length ? `<label>Urutkan
+          <select id="practiceSort">
+            <option value="latest" ${practiceSort === "latest" ? "selected" : ""}>Terbaru</option>
+            <option value="title" ${practiceSort === "title" ? "selected" : ""}>A–Z</option>
+          </select>
+        </label>` : ""}
+      </div>
       ${bankStatus === "error" ? '<p class="feedback warning" role="status">Bank soal tambahan belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>' : ""}
       ${bankStatus === "loading" ? '<p class="muted" role="status">Memuat paket soal…</p>' : ""}
       ${bankStatus === "ready" && !availablePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
-      <div class="grid">${availablePackages().map((item, index) => packageCard(item, index)).join("")}</div>
+      <div class="grid">${sortPracticePackages(availablePackages(), practiceSort).map((item, index) => packageCard(item, index)).join("")}</div>
     </section>
     ${renderHistory()}`;
 }
@@ -1306,6 +1328,12 @@ document.addEventListener("visibilitychange", () => {
 });
 
 main.addEventListener("change", event => {
+  if (event.target.id === "practiceSort") {
+    practiceSort = event.target.value;
+    renderPractice();
+    main.querySelector("#practiceSort")?.focus();
+    return;
+  }
   if (event.target.name === "imageMode" && event.target.form?.id === "questionEditor") return updateEditorImageFields(event.target.form);
   if (event.target.id === "adminTarget") return updatePackageFields(event.target);
   if (event.target.name !== "answer") return;
