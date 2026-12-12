@@ -41,7 +41,7 @@ h3{font-size:21px;letter-spacing:-.02em}
 .mode-card{gap:10px}
 .filter[aria-current="page"]{background:var(--mint);border-color:var(--green)}
 .placement:not(:has(select[name="packageAccess"] option[value="special"]:checked)) .group-field{display:none}
-.special-card{grid-column:1/-1}.special-card .actions{margin-top:4px}
+.special-card{grid-column:1/-1}.special-card .disclosure{width:100%}.special-card .actions{margin-top:4px}
 .mode-card p{margin-bottom:6px}
 .mode-card .btn{margin-top:auto}
 .mode-status{margin-top:auto;display:inline-block;border-radius:999px;background:var(--bg);color:var(--muted);padding:5px 11px;font-size:14px;font-weight:650}
@@ -425,10 +425,11 @@ function renderHome() {
       </section>
       <section class="card mode-card special-card" aria-labelledby="specialModeTitle">
         <h2 id="specialModeTitle">Soal Khusus</h2>
-        <div class="actions">
-          <a class="btn primary" href="#soal-khusus/redeem">Redeem Kode Soal Khusus</a>
-          <a class="btn" href="#soal-khusus">Buka Soal Khusus</a>
-        </div>
+        <details class="disclosure" id="dashboardRedeem" ${location.hash === "#soal-khusus/redeem" ? "open" : ""}>
+          <summary>Redeem Kode Soal Khusus</summary>
+          <div class="disclosure-body">${renderDashboardRedeem()}</div>
+        </details>
+        <div class="actions"><a class="btn" href="#soal-khusus">Buka Soal Khusus</a></div>
       </section>
     </div>`;
 }
@@ -441,8 +442,15 @@ function sortPracticePackages(packages, order) {
   });
 }
 
+function renderDashboardRedeem() {
+  if (!accountReady) return '<p role="status">Memeriksa sesi…</p>';
+  if (account?.kind !== "user") return account
+    ? '<div class="stack"><p>Keluar dari sesi tamu, lalu masuk atau daftar sebagai member untuk redeem kode.</p><div><button class="btn" data-action="open-account">Akun tamu</button></div></div>'
+    : '<div><button class="btn primary" data-action="open-account">Masuk atau daftar untuk redeem</button></div>';
+  return '<form id="redeemSpecial" class="admin-form stack"><label>Kode soal khusus<input name="code" minlength="2" maxlength="64" autocomplete="off" required></label><div><button class="btn primary" type="submit">Redeem kode</button></div><p role="status"></p></form>';
+}
+
 function renderSpecial() {
-  const redeem = location.hash === "#soal-khusus/redeem";
   const tryout = location.hash === "#soal-khusus/try-out";
   const packages = sortPracticePackages(availablePackages().filter(pack => (pack.special || pack.groupId) &&
     (pack.mode === "tryout") === tryout), practiceSort);
@@ -451,16 +459,15 @@ function renderSpecial() {
   else if (account?.kind !== "user") content = account
     ? '<p>Keluar dari sesi tamu, lalu masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn" data-action="open-account">Akun tamu</button></div>'
     : '<p>Masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn primary" data-action="open-account">Masuk atau daftar</button></div>';
-  else if (redeem) content = '<form id="redeemSpecial" class="admin-form stack"><label>Kode soal khusus<input name="code" minlength="2" maxlength="64" autocomplete="off" required></label><div class="actions"><button class="btn primary" type="submit">Redeem kode</button><a class="btn" href="#soal-khusus">Buka Soal Khusus</a></div><p role="status"></p></form>';
   else {
     const cards = tryout ? packages.map(pack => '<article class="card"><h2>' + escapeHtml(pack.title) + '</h2><span class="mode-status">Coming soon</span></article>') : packages.map(packageCard);
     const state = bankStatus === "error" ? '<p role="status">Paket belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>'
       : bankStatus === "loading" ? '<p role="status">Memuat paket…</p>'
       : packages.length ? '<div class="grid">' + cards.join("") + '</div>'
       : '<p>' + (tryout ? 'Belum ada Try Out khusus yang terbuka.' : 'Belum ada paket latihan khusus yang terbuka.') + '</p>';
-    content = '<nav class="actions" aria-label="Mode Soal Khusus"><a class="btn filter" href="#soal-khusus"' + (!tryout ? ' aria-current="page"' : '') + '>Latihan Soal</a><a class="btn filter" href="#soal-khusus/try-out"' + (tryout ? ' aria-current="page"' : '') + '>Try Out</a><a class="btn" href="#soal-khusus/redeem">Redeem Kode Soal Khusus</a></nav>' + state;
+    content = '<nav class="actions" aria-label="Mode Soal Khusus"><a class="btn filter" href="#soal-khusus"' + (!tryout ? ' aria-current="page"' : '') + '>Latihan Soal</a><a class="btn filter" href="#soal-khusus/try-out"' + (tryout ? ' aria-current="page"' : '') + '>Try Out</a></nav>' + state;
   }
-  main.innerHTML = '<div class="stack"><div><a class="btn" href="#">← Dashboard</a></div><section class="panel stack"><h1 class="question-title" tabindex="-1">' + (redeem ? 'Redeem Kode Soal Khusus' : 'Soal Khusus') + '</h1>' + content + '</section></div>';
+  main.innerHTML = '<div class="stack"><div><a class="btn" href="#">← Dashboard</a></div><section class="panel stack"><h1 class="question-title" tabindex="-1">Soal Khusus</h1>' + content + '</section></div>';
 }
 
 function ordinaryPracticePackages() {
@@ -880,7 +887,7 @@ async function loadBank() {
     if (request !== bankRequest) return;
     bankStatus = "error";
   }
-  if (page === "practice" || (page === "special" && location.hash !== "#soal-khusus/redeem")) render();
+  if (page === "practice" || page === "special") render();
   if (page === "admin" && location.hash.startsWith("#admin/edit/")) syncRoute();
   else if (page === "admin") updateAdminTargets();
 }
@@ -1399,7 +1406,7 @@ function syncRoute() {
     return;
   }
   if (hash === "#admin") return go("admin");
-  if (["#soal-khusus", "#soal-khusus/try-out", "#soal-khusus/redeem"].includes(hash)) return go("special");
+  if (["#soal-khusus", "#soal-khusus/try-out"].includes(hash)) return go("special");
   go(location.hash === "#latihan" ? "practice" : "home");
 }
 
