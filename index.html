@@ -843,6 +843,7 @@ function renderAdmin() {
       <details class="disclosure">
         <summary>Daftar akun terdaftar</summary>
         <div class="disclosure-body stack" data-directory="users">
+          <p class="muted small">Waktu sesi terakhir setiap akun (WIB).</p>
           <ul class="manage-list" aria-label="Akun terdaftar"></ul>
           <p class="muted small" role="status" hidden></p>
           <div><button class="btn" type="button" data-action="user-directory">Tampilkan akun</button></div>
@@ -851,6 +852,7 @@ function renderAdmin() {
       <details class="disclosure">
         <summary>Log masuk tamu</summary>
         <div class="disclosure-body stack" data-directory="guests">
+          <p class="muted small">Waktu masuk setiap sesi tamu (WIB), terbaru di atas.</p>
           <ul class="manage-list" aria-label="Sesi tamu"></ul>
           <p class="muted small" role="status" hidden></p>
           <div><button class="btn" type="button" data-action="user-directory">Tampilkan sesi tamu</button></div>
@@ -1445,6 +1447,11 @@ async function loadUserDirectory(button) {
         time.dateTime = item.date;
         time.textContent = formatDate.format(new Date(item.date)) + " WIB";
         row.append(time);
+      } else {
+        const missing = document.createElement("span");
+        missing.className = "muted small";
+        missing.textContent = "Belum tercatat";
+        row.append(missing);
       }
       rows.append(row);
     }
