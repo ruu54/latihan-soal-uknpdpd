@@ -176,6 +176,16 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
     </div>
   </form>
 </dialog>
+<dialog id="restartPracticeDialog" aria-labelledby="restartPracticeTitle" aria-describedby="restartPracticeNote">
+  <form method="dialog" class="stack">
+    <h2 id="restartPracticeTitle">Ulang sesi latihan?</h2>
+    <p id="restartPracticeNote">Apakah Anda yakin ingin mengulang sesi paket soal ini? Seluruh jawaban yang tersimpan dalam sesi ini akan terhapus.</p>
+    <div class="actions">
+      <button class="btn" value="cancel" autofocus>Batal</button>
+      <button class="btn primary" value="restart">Ya, ulang sesi</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="reportDialog" aria-labelledby="reportTitle">
   <form class="stack" id="reportForm">
     <h2 id="reportTitle">Laporkan soal</h2><p class="muted small" id="reportContext"></p>
@@ -205,6 +215,8 @@ const letters = ["A", "B", "C", "D", "E"];
 const main = document.querySelector("#main");
 const profileDialog = document.querySelector("#profileDialog");
 const finishDialog = document.querySelector("#finishDialog");
+const restartPracticeDialog = document.querySelector("#restartPracticeDialog");
+let restartingPractice = false;
 const usernameInput = document.querySelector("#username");
 const profileForm = document.querySelector("#profileForm");
 const accountStatus = document.querySelector("#accountStatus");
@@ -560,6 +572,7 @@ function renderQuiz() {
         return `<button class="btn ${style}" data-action="jump" data-index="${index}" aria-label="Soal ${index + 1}, ${status}" ${index === attempt.cursor ? 'aria-current="step"' : ""}>${index + 1}</button>`;
       }).join("")}</nav>
       <button class="btn" data-action="finish" ${allAnswersSaved(attempt) ? "" : "disabled"}>Akhiri latihan</button>
+      <button class="btn" data-action="restart-practice">Ulang sesi latihan</button>
     </aside>
     </div>
   </div>`;
@@ -1350,6 +1363,30 @@ main.addEventListener("change", event => {
   main.querySelector(`input[name="answer"][value="${selected}"]`).focus();
 });
 
+restartPracticeDialog.addEventListener("close", async () => {
+  if (restartPracticeDialog.returnValue !== "restart" || page !== "quiz" || restartingPractice) return;
+  const owner = account;
+  const pack = currentPackage;
+  const attempt = record()?.attempt;
+  if (!attempt) return;
+
+  restartingPractice = true;
+  try {
+    await loadBank();
+    if (page !== "quiz" || account !== owner || currentPackage !== pack || record()?.attempt !== attempt) return;
+    const latest = availablePackages().find(item => item.id === pack.id);
+    if (bankStatus !== "ready" || !latest?.questions.length) {
+      window.alert("Soal terbaru belum bisa dimuat. Sesi latihan masih tersimpan. Silakan coba lagi.");
+      return;
+    }
+
+    currentPackage = latest;
+    startAttempt(latest.questions.map(question => question.id));
+  } finally {
+    restartingPractice = false;
+  }
+});
+
 finishDialog.addEventListener("close", () => {
   if (finishDialog.returnValue !== "finish" || page !== "quiz") return;
   const saved = record();
@@ -1405,6 +1442,11 @@ main.addEventListener("click", event => {
     render();
     main.querySelector(`.filter[data-id="${id}"]`).focus();
     return;
+  }
+  if (action === "restart-practice") {
+    if (page !== "quiz" || restartingPractice) return;
+    restartPracticeDialog.returnValue = "";
+    return restartPracticeDialog.showModal();
   }
   if (action === "restart") return startAttempt(currentPackage.questions.map(question => question.id));
   if (action === "retry") {
