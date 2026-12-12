@@ -586,7 +586,6 @@ function renderQuiz() {
   const attempt = record().attempt;
   const question = questionById(currentPackage, attempt, attempt.ids[attempt.cursor]);
   const checked = Boolean(attempt.checked[question.id]);
-  const correct = outcome(attempt, question) === "correct";
   const count = attempt.ids.filter(id => attempt.checked[id]).length;
   main.innerHTML = `<div class="stack">
     <div class="row">
@@ -608,9 +607,8 @@ function renderQuiz() {
       <button class="btn primary" id="checkAnswer" data-action="check" ${attempt.answers[question.id] === undefined ? "disabled" : ""}>Simpan jawaban</button>
     </div>` : ""}
     <aside class="panel stack" aria-labelledby="explanationTitle">
-      <h2 id="explanationTitle">Pembahasan jawaban</h2>
-      ${checked ? `<div class="feedback ${correct ? "good" : "bad"}" id="feedback" tabindex="-1"><strong>${correct ? "Benar" : "Salah"} · Kunci ${letters[question.answer]}</strong></div>
-        ${renderExplanations(question)}
+      <h2 id="explanationTitle" tabindex="-1">Pembahasan jawaban</h2>
+      ${checked ? `${renderExplanations(question)}
         ${reportButton(question)}` : '<p class="muted">Simpan jawaban untuk melihat kunci dan alasan tiap opsi.</p>'}
     </aside>
     ${checked ? `<div class="panel row question-actions">
@@ -1658,7 +1656,7 @@ main.addEventListener("click", event => {
     attempt.checked[questionId] = true;
     save();
     render();
-    main.querySelector("#feedback").focus();
+    main.querySelector("#explanationTitle").focus();
   }
   if (action === "finish" && allAnswersSaved(attempt)) {
     document.querySelector("#finishNote").textContent = "Semua soal sudah terjawab. Lihat hasil sekarang?";
