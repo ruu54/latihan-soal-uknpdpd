@@ -444,7 +444,7 @@ function sortPracticePackages(packages, order) {
 function renderSpecial() {
   const redeem = location.hash === "#soal-khusus/redeem";
   const tryout = location.hash === "#soal-khusus/try-out";
-  const packages = sortPracticePackages(availablePackages().filter(pack => pack.groupId &&
+  const packages = sortPracticePackages(availablePackages().filter(pack => (pack.special || pack.groupId) &&
     (pack.mode === "tryout") === tryout), practiceSort);
   let content;
   if (!accountReady) content = '<p role="status">Memeriksa sesi…</p>';
@@ -464,7 +464,7 @@ function renderSpecial() {
 }
 
 function ordinaryPracticePackages() {
-  return availablePackages().filter(pack => !pack.groupId && pack.mode !== "tryout");
+  return availablePackages().filter(pack => !pack.special && !pack.groupId && pack.mode !== "tryout");
 }
 
 function renderPractice() {
@@ -841,7 +841,7 @@ async function saveSpecialForm(form, action) {
   try {
     const data = await accountRequest({ action, ...Object.fromEntries(new FormData(form)) });
     form.reset();
-    status.textContent = data.name + (action === "redeem-special" ? " berhasil dibuka." : " berhasil disimpan.");
+    status.textContent = action === "redeem-special" ? "Akses paket khusus berhasil dibuka." : data.name + " berhasil disimpan.";
     if (action === "redeem-special") await loadBank();
     else await loadSpecialGroups();
   } catch (error) {
