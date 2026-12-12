@@ -79,9 +79,26 @@ fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:15px}
 .stats div{padding:12px;background:var(--bg);border-radius:12px}
 .stats strong{display:block;font-size:22px}
-.review{border-top:1px solid var(--line);padding-top:14px}
-.review summary{cursor:pointer;font-weight:650}
-.review .detail{margin-top:10px}
+.disclosure{min-width:0;border:1px solid #bdcfc2;border-radius:14px;background:var(--paper)}
+.disclosure[open]{border-color:#91ad9b}
+.disclosure>summary{position:relative;display:grid;gap:5px;align-content:center;min-height:56px;padding:13px 55px 13px 16px;border-radius:13px;background:#f2f7f3;cursor:pointer;font-weight:700;list-style:none;overflow-wrap:anywhere}
+.disclosure>summary::-webkit-details-marker{display:none}
+.disclosure>summary:hover,.disclosure[open]>summary{background:var(--mint)}
+.disclosure[open]>summary{border-radius:13px 13px 0 0;border-bottom:1px solid #bdcfc2}
+.disclosure>summary::after{content:"";position:absolute;right:17px;top:50%;width:28px;height:28px;border:1px solid #bdcfc2;border-radius:50%;background:var(--paper);transform:translateY(-50%)}
+.disclosure>summary::before{content:"";position:absolute;z-index:1;right:27px;top:50%;width:7px;height:7px;border-right:2px solid var(--green);border-bottom:2px solid var(--green);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.disclosure[open]>summary::before{transform:translateY(-30%) rotate(225deg)}
+.disclosure-body{padding:16px;overflow-wrap:anywhere}
+.disclosure-body ul{margin:0;padding-left:20px}
+.disclosure-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.82rem;color:var(--muted)}
+.disclosure-badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#e7eee8;color:#3b5044;font-weight:750}
+.disclosure-badge:is([data-status="Benar"],[data-status="Selesai"]){background:#d5eadc;color:#205c43}
+.disclosure-badge[data-status="Salah"]{background:#fbe3df;color:#84312c}
+.disclosure-badge:is([data-status="Baru"],[data-status="Ditinjau"]){background:#fff1ce;color:#725517}
+.disclosure:not([open]) .disclosure-question{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body select,body .admin-form select,body dialog select{appearance:none;min-height:42px;padding:8px 42px 8px 12px;border:1px solid #91ad9b;border-radius:10px;color:var(--ink);font:inherit;background:linear-gradient(45deg,transparent 50%,var(--green) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--green) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--paper);cursor:pointer}
+body select:hover,body .admin-form select:hover,body dialog select:hover{border-color:var(--green)}
+@media(forced-colors:active){body select,body .admin-form select,body dialog select{appearance:auto}.disclosure>summary::before{border-color:ButtonText}}
 .question-title,.option span,.detail p,.feedback p{white-space:pre-wrap;overflow-wrap:anywhere}
 .footer{padding-bottom:24px;text-align:right}
 .footer a{color:var(--green)}
@@ -388,8 +405,8 @@ function renderHistory() {
   const history = availablePackages().flatMap(pack => (account.packages[pack.id]?.history ?? []).map(item => ({ ...item, title: pack.title })))
     .sort((a, b) => b.date.localeCompare(a.date));
   if (!history.length) return "";
-  return `<details class="panel section-title"><summary>Riwayat latihan</summary><ul>${history.map(item =>
-    `<li>${escapeHtml(item.title)} · ${Math.round(item.correct / item.total * 100)}/100 · ${escapeHtml(new Date(item.date).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }))}</li>`).join("")}</ul></details>`;
+  return `<details class="disclosure section-title"><summary>Riwayat latihan</summary><div class="disclosure-body"><ul>${history.map(item =>
+    `<li>${escapeHtml(item.title)} · ${Math.round(item.correct / item.total * 100)}/100 · ${escapeHtml(new Date(item.date).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }))}</li>`).join("")}</ul></div></details>`;
 }
 
 function packageCard(item, index) {
@@ -604,9 +621,10 @@ function renderReview(result, question) {
   const selected = result.answers[question.id];
   const answer = selected === undefined ? "Kosong" : `${letters[selected]}. ${escapeHtml(question.options[selected])}`;
   const number = result.ids.indexOf(question.id) + 1;
-  return `<details class="review">
-    <summary>${number}. ${escapeHtml(question.text)} · ${status}</summary>
-    <div class="detail">${renderQuestionImage(question)}<p>Jawaban kamu <strong>${answer}</strong></p>
+  return `<details class="disclosure">
+    <summary><span class="disclosure-meta">Soal ${number} <span class="disclosure-badge" data-status="${status}">${status}</span></span>
+      <span class="disclosure-question">${escapeHtml(question.text)}</span></summary>
+    <div class="detail disclosure-body stack">${renderQuestionImage(question)}<p>Jawaban kamu <strong>${answer}</strong></p>
       <p>Kunci <strong>${letters[question.answer]}. ${escapeHtml(question.options[question.answer])}</strong></p>
       ${renderExplanations(question)}${reportButton(question)}</div>
   </details>`;
@@ -768,18 +786,18 @@ function renderAdmin() {
         <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Bank Soal</button>
         ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-reports" aria-pressed="false">Laporan Soal</button>' : ""}
       </div>
-      ${isAdmin ? `<details>
+      ${isAdmin ? `<details class="disclosure">
         <summary>Kode masuk aplikasi</summary>
-        <form class="admin-form stack" id="accessSettings">
+        <form class="admin-form stack disclosure-body" id="accessSettings">
           <label>Kode baru<input name="code" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label>
           <p class="muted small">Kode dipakai untuk pendaftaran dan setiap sesi tamu baru.</p>
           <div><button class="btn" type="submit">Simpan kode akses</button></div>
           <p role="status" id="accessStatus"></p>
         </form>
       </details>
-      <details>
+      <details class="disclosure">
         <summary>Kelola moderator</summary>
-        <form class="admin-form stack" id="roleSettings">
+        <form class="admin-form stack disclosure-body" id="roleSettings">
           <label>Username terdaftar<input name="username" maxlength="30" required></label>
           <label>Peran<select name="role"><option value="moderator">Moderator</option><option value="member">Member</option></select></label>
           <div><button class="btn" type="submit">Simpan peran</button></div>
@@ -855,9 +873,10 @@ async function loadReports(panel, cursor) {
 function renderReportCard(report) {
   const statuses = ["Baru", "Ditinjau", "Selesai"];
   const date = new Date(report.createdAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
-  return `<details class="review">
-    <summary><span data-report-status>${escapeHtml(report.status)}</span> · ${escapeHtml(report.packageTitle)} · Soal ${report.questionNumber}</summary>
-    <div class="detail stack">
+  return `<details class="disclosure">
+    <summary><span class="disclosure-meta"><span class="disclosure-badge" data-report-status data-status="${escapeHtml(report.status)}">${escapeHtml(report.status)}</span> Soal ${report.questionNumber}</span>
+      <span>${escapeHtml(report.packageTitle)}</span></summary>
+    <div class="detail disclosure-body stack">
       <p><strong>${escapeHtml(report.reason)}</strong> · ${escapeHtml(date)}</p>
       ${report.note ? `<p>${escapeHtml(report.note)}</p>` : ""}
       <p>${escapeHtml(report.question)}</p>
@@ -881,7 +900,9 @@ async function saveReportStatus(button, id) {
   status.textContent = "Menyimpan status…";
   try {
     const result = await reportRequest({ action: "report-status", id, status: card.querySelector("select").value });
-    card.querySelector("[data-report-status]").textContent = result.status;
+    const badge = card.querySelector("[data-report-status]");
+    badge.textContent = result.status;
+    badge.dataset.status = result.status;
     status.textContent = "Status tersimpan.";
   } catch (error) {
     status.textContent = error.message;
