@@ -39,6 +39,9 @@ h3{font-size:21px;letter-spacing:-.02em}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .mode-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
 .mode-card{gap:10px}
+.filter[aria-current="page"]{background:var(--mint);border-color:var(--green)}
+.placement:not(:has(select[name="packageAccess"] option[value="special"]:checked)) .group-field{display:none}
+.special-card{grid-column:1/-1}.special-card .actions{margin-top:4px}
 .mode-card p{margin-bottom:6px}
 .mode-card .btn{margin-top:auto}
 .mode-status{margin-top:auto;display:inline-block;border-radius:999px;background:var(--bg);color:var(--muted);padding:5px 11px;font-size:14px;font-weight:650}
@@ -386,10 +389,14 @@ function render() {
   profileButton.textContent = profile() ? profile().name + " · Akun" : "Masuk";
   profileButton.title = profileButton.textContent;
   if (page === "home") renderHome();
+  if (page === "special") renderSpecial();
   if (page === "practice") renderPractice();
   if (page === "quiz") renderQuiz();
   if (page === "result") renderResult();
-  if (page === "admin") renderAdmin();
+  if (page === "admin") {
+    renderAdmin();
+    if (account?.role === "admin") loadSpecialGroups();
+  }
   if (page === "question-editor") renderQuestionEditor();
   if (account?.kind === "user") {
     main.insertAdjacentHTML("afterbegin", `<p id="cloudStatus" class="feedback warning" role="status" ${syncMessage ? "" : "hidden"}><span>${escapeHtml(syncMessage)}</span> <button class="btn" data-action="retry-sync">Coba simpan lagi</button></p>`);
@@ -416,6 +423,13 @@ function renderHome() {
         <p class="muted">Simulasi ujian dengan batas waktu dan pembahasan di akhir.</p>
         <span class="mode-status">Coming soon</span>
       </section>
+      <section class="card mode-card special-card" aria-labelledby="specialModeTitle">
+        <h2 id="specialModeTitle">Soal Khusus</h2>
+        <div class="actions">
+          <a class="btn primary" href="#soal-khusus/redeem">Redeem Kode Soal Khusus</a>
+          <a class="btn" href="#soal-khusus">Buka Soal Khusus</a>
+        </div>
+      </section>
     </div>`;
 }
 
@@ -425,6 +439,32 @@ function sortPracticePackages(packages, order) {
     const byTitle = packageTitleCollator.compare(a.title, b.title);
     return order === "title" ? byTitle || byUpload : byUpload || byTitle;
   });
+}
+
+function renderSpecial() {
+  const redeem = location.hash === "#soal-khusus/redeem";
+  const tryout = location.hash === "#soal-khusus/try-out";
+  const packages = sortPracticePackages(availablePackages().filter(pack => pack.groupId &&
+    (pack.mode === "tryout") === tryout), practiceSort);
+  let content;
+  if (!accountReady) content = '<p role="status">Memeriksa sesi…</p>';
+  else if (account?.kind !== "user") content = account
+    ? '<p>Keluar dari sesi tamu, lalu masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn" data-action="open-account">Akun tamu</button></div>'
+    : '<p>Masuk atau daftar sebagai member untuk membuka Soal Khusus.</p><div><button class="btn primary" data-action="open-account">Masuk atau daftar</button></div>';
+  else if (redeem) content = '<form id="redeemSpecial" class="admin-form stack"><label>Kode soal khusus<input name="code" minlength="8" maxlength="64" autocomplete="off" required></label><div class="actions"><button class="btn primary" type="submit">Redeem kode</button><a class="btn" href="#soal-khusus">Buka Soal Khusus</a></div><p role="status"></p></form>';
+  else {
+    const cards = tryout ? packages.map(pack => '<article class="card"><h2>' + escapeHtml(pack.title) + '</h2><span class="mode-status">Coming soon</span></article>') : packages.map(packageCard);
+    const state = bankStatus === "error" ? '<p role="status">Paket belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>'
+      : bankStatus === "loading" ? '<p role="status">Memuat paket…</p>'
+      : packages.length ? '<div class="grid">' + cards.join("") + '</div>'
+      : '<p>' + (tryout ? 'Belum ada Try Out khusus yang terbuka.' : 'Belum ada paket latihan khusus yang terbuka.') + '</p>';
+    content = '<nav class="actions" aria-label="Mode Soal Khusus"><a class="btn filter" href="#soal-khusus"' + (!tryout ? ' aria-current="page"' : '') + '>Latihan Soal</a><a class="btn filter" href="#soal-khusus/try-out"' + (tryout ? ' aria-current="page"' : '') + '>Try Out</a><a class="btn" href="#soal-khusus/redeem">Redeem Kode Soal Khusus</a></nav>' + state;
+  }
+  main.innerHTML = '<div class="stack"><div><a class="btn" href="#">← Dashboard</a></div><section class="panel stack"><h1 class="question-title" tabindex="-1">' + (redeem ? 'Redeem Kode Soal Khusus' : 'Soal Khusus') + '</h1>' + content + '</section></div>';
+}
+
+function ordinaryPracticePackages() {
+  return availablePackages().filter(pack => !pack.groupId && pack.mode !== "tryout");
 }
 
 function renderPractice() {
@@ -440,7 +480,7 @@ function renderPractice() {
     <section aria-labelledby="packageTitle">
       <div class="practice-heading">
         <h1 class="section-title question-title" id="packageTitle" tabindex="-1">Paket Latihan Soal</h1>
-        ${availablePackages().length ? `<label>Urutkan
+        ${ordinaryPracticePackages().length ? `<label>Urutkan
           <select id="practiceSort">
             <option value="latest" ${practiceSort === "latest" ? "selected" : ""}>Terbaru</option>
             <option value="title" ${practiceSort === "title" ? "selected" : ""}>A–Z</option>
@@ -449,15 +489,15 @@ function renderPractice() {
       </div>
       ${bankStatus === "error" ? '<p class="feedback warning" role="status">Bank soal tambahan belum bisa dimuat. <button class="btn" data-action="reload-bank">Coba lagi</button></p>' : ""}
       ${bankStatus === "loading" ? '<p class="muted" role="status">Memuat paket soal…</p>' : ""}
-      ${bankStatus === "ready" && !availablePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
-      <div class="grid">${sortPracticePackages(availablePackages(), practiceSort).map((item, index) => packageCard(item, index)).join("")}</div>
+      ${bankStatus === "ready" && !ordinaryPracticePackages().length ? '<p class="muted">Belum ada paket soal yang diterbitkan.</p>' : ""}
+      <div class="grid">${sortPracticePackages(ordinaryPracticePackages(), practiceSort).map((item, index) => packageCard(item, index)).join("")}</div>
     </section>
     ${renderHistory()}`;
 }
 
 function renderHistory() {
   if (account?.kind !== "user") return "";
-  const history = availablePackages().flatMap(pack => (account.packages[pack.id]?.history ?? []).map(item => ({ ...item, title: pack.title })))
+  const history = ordinaryPracticePackages().flatMap(pack => (account.packages[pack.id]?.history ?? []).map(item => ({ ...item, title: pack.title })))
     .sort((a, b) => b.date.localeCompare(a.date));
   if (!history.length) return "";
   return `<details class="disclosure section-title"><summary>Riwayat latihan</summary><div class="disclosure-body"><ul>${history.map(item =>
@@ -488,7 +528,7 @@ function openPackage(id) {
     return;
   }
   currentPackage = availablePackages().find(item => item.id === id);
-  if (!currentPackage) return go("practice");
+  if (!currentPackage || currentPackage.mode === "tryout") return go(location.hash.startsWith("#soal-khusus") ? "special" : "practice");
   const saved = record();
   if (saved) reconcileProgress(currentPackage, saved);
   if (saved?.attempt) {
@@ -794,6 +834,41 @@ function moveTo(index) {
   go("quiz");
 }
 
+async function saveSpecialForm(form, action) {
+  const status = form.querySelector('[role="status"]');
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const data = await accountRequest({ action, ...Object.fromEntries(new FormData(form)) });
+    form.reset();
+    status.textContent = data.name + (action === "redeem-special" ? " berhasil dibuka." : " berhasil disimpan.");
+    if (action === "redeem-special") await loadBank();
+    else await loadSpecialGroups();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSpecialGroups() {
+  const datalist = main.querySelector("#specialGroupOptions");
+  if (!datalist) return;
+  const status = main.querySelector("#specialGroupList");
+  try {
+    const { groups } = await accountRequest({ action: "special-groups" });
+    datalist.replaceChildren(...groups.map(group => {
+      const option = document.createElement("option");
+      option.value = group.id;
+      option.label = group.name;
+      return option;
+    }));
+    status.textContent = groups.length ? groups.map(group => group.id + " · " + group.name).join(" | ") : "Belum ada kelompok akses.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
 async function loadBank() {
   const request = ++bankRequest;
   try {
@@ -807,9 +882,19 @@ async function loadBank() {
     if (request !== bankRequest) return;
     bankStatus = "error";
   }
-  if (page === "practice") render();
+  if (page === "practice" || (page === "special" && location.hash !== "#soal-khusus/redeem")) render();
   if (page === "admin" && location.hash.startsWith("#admin/edit/")) syncRoute();
   else if (page === "admin") updateAdminTargets();
+}
+
+function placementFields(pack = {}) {
+  const modes = [["practice", "Latihan Soal"], ["tryout", "Try Out"]];
+  const access = pack.groupId ? "special" : "ordinary";
+  const options = (values, selected) => values.map(([value, label]) =>
+    '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>').join("");
+  return '<div class="placement stack"><label>Mode<select name="packageMode">' + options(modes, pack.mode ?? "practice") +
+    '</select></label><label>Akses<select name="packageAccess">' + options([["ordinary", "Biasa"], ["special", "Khusus"]], access) +
+    '</select></label><label class="group-field">ID kelompok akses<input name="groupId" list="specialGroupOptions" maxlength="40" value="' + escapeHtml(pack.groupId ?? "") + '"></label></div>';
 }
 
 function renderAdmin() {
@@ -876,6 +961,7 @@ function renderAdmin() {
     <section class="panel stack" aria-labelledby="adminTitle">
       ${isAdmin ? '<h2 class="question-title" id="adminTitle">Kelola Bank Soal</h2>' :
         '<h1 class="question-title" id="adminTitle" tabindex="-1">Kelola Bank Soal</h1>'}
+      ${isAdmin ? '<details class="disclosure"><summary>Kelompok Akses Khusus</summary><div class="disclosure-body stack"><p id="specialGroupList" class="muted small" role="status"></p><datalist id="specialGroupOptions"></datalist><form id="specialGroupSettings" class="admin-form stack"><label>ID kelompok<input name="id" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9\\-]{1,39}" placeholder="kelompok-a" required></label><label>Nama kelompok<input name="name" maxlength="80" required></label><label>Kode akses khusus<input name="code" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label><p class="muted small">Gunakan ID yang sama untuk memperbarui nama atau kode kelompok. Akun yang sudah membuka kelompok tetap memiliki akses.</p><div><button class="btn primary" type="submit">Simpan kelompok</button></div><p role="status"></p></form></div></details>' : ""}
       <div class="actions" role="group" aria-label="Kelola bank soal">
         ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-create" aria-pressed="false">Buat Paket Baru</button>' : ""}
         <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Daftar Bank Soal</button>
@@ -887,6 +973,7 @@ function renderAdmin() {
         <div class="stack" id="newPackageFields" hidden>
           <label>Nama paket<input name="title" maxlength="100" required></label>
           <label>Topik <span class="muted small">(opsional)</span><input name="topic" maxlength="120"></label>
+          ${placementFields()}
         </div>
         <label>File Excel<input name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
         <p class="muted small">Isi lembar pertama sesuai template. Untuk soal bergambar, sisipkan PNG atau JPEG di atas sel pada kolom gambar di baris soal. Batas per file 500 soal dan 2 MB.</p>
@@ -1023,8 +1110,10 @@ function updatePackageFields(target) {
   panel.innerHTML = pack ? `${account.role === "admin" ? `<h2>Kelola paket</h2>
     <div class="admin-form stack">
       <label>Nama paket saat ini<input id="packageTitle" maxlength="100" required></label>
+      ${placementFields(pack)}
       <div class="actions">
         <button type="button" class="btn" data-action="rename-package">Simpan nama</button>
+        <button type="button" class="btn" data-action="package-placement">Simpan mode dan akses</button>
         <button type="button" class="btn danger" data-action="delete-package">Hapus paket</button>
       </div>
     </div>
@@ -1178,6 +1267,7 @@ async function sendAdminRequest(form, payload, button) {
     if (imported) form.reset();
     status.className = "feedback good";
     status.textContent = result.removedPackage ? "Paket berhasil dihapus."
+      : result.placementSaved ? "Mode dan akses paket berhasil disimpan."
       : result.renamed ? "Nama paket berhasil disimpan."
       : result.removed ? "Soal berhasil dihapus." : result.duplicate
       ? "Soal yang sama sudah tersimpan di paket ini."
@@ -1210,7 +1300,10 @@ function changePackage(button, mode) {
   const payload = new FormData();
   payload.set("mode", mode);
   payload.set("target", pack.id);
-  if (mode === "rename-package") {
+  if (mode === "package-placement") {
+    const fields = button.closest(".admin-form");
+    for (const name of ["packageMode", "packageAccess", "groupId"]) payload.set(name, fields.querySelector(`[name="${name}"]`).value);
+  } else if (mode === "rename-package") {
     const input = main.querySelector("#packageTitle");
     input.value = input.value.trim();
     if (!input.reportValidity()) return;
@@ -1254,6 +1347,16 @@ async function saveAccountRole(form) {
 }
 
 main.addEventListener("submit", event => {
+  if (event.target.id === "redeemSpecial") {
+    event.preventDefault();
+    saveSpecialForm(event.target, "redeem-special");
+    return;
+  }
+  if (event.target.id === "specialGroupSettings") {
+    event.preventDefault();
+    saveSpecialForm(event.target, "save-special-group");
+    return;
+  }
   if (event.target.id === "accessSettings") {
     event.preventDefault();
     saveAccessCode(event.target);
@@ -1298,6 +1401,7 @@ function syncRoute() {
     return;
   }
   if (hash === "#admin") return go("admin");
+  if (["#soal-khusus", "#soal-khusus/try-out", "#soal-khusus/redeem"].includes(hash)) return go("special");
   go(location.hash === "#latihan" ? "practice" : "home");
 }
 
@@ -1499,6 +1603,7 @@ main.addEventListener("click", event => {
   if (action === "open-account") return openProfile();
   if (action === "retry-sync") return flushProgress();
   if (action === "packages") {
+    if (location.hash === "#soal-khusus" && (page === "quiz" || page === "result")) return go("special");
     if (location.hash !== "#latihan") location.hash = "latihan";
     else go("practice");
     return;
@@ -1525,7 +1630,7 @@ main.addEventListener("click", event => {
     return go("admin");
   }
   if (action === "delete-question") return saveQuestionEditor(button.form, true);
-  if (action === "rename-package" || action === "delete-package") return changePackage(button, action);
+  if (["rename-package", "delete-package", "package-placement"].includes(action)) return changePackage(button, action);
   if (action === "open") return openPackage(id);
   if (action === "filter") {
     filter = id;
