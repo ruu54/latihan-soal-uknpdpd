@@ -1,4 +1,4 @@
-import { accountRole, getSession, handleAccount, specialGrants, specialGroups } from "./accounts.mjs";
+import { accountRole, getSession, handleAccount, specialGrants, saveSpecialTag } from "./accounts.mjs";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { get, head, list, put } from "@vercel/blob";
 import ExcelJS from "exceljs";
@@ -42,11 +42,10 @@ async function packagePlacement(form) {
   if (!["practice", "tryout"].includes(mode) || !["ordinary", "special"].includes(access)) {
     throw new InputError("Pilih mode dan akses paket yang valid.");
   }
-  const groupId = access === "special" ? form.get("groupId") : null;
-  if (access === "special" && !(await specialGroups()).some(group => group.id === groupId)) {
-    throw new InputError("Pilih kelompok akses khusus yang sudah dibuat.");
-  }
-  return { mode, groupId };
+  if (access === "ordinary") return { mode, groupId: null };
+  const group = await saveSpecialTag(form.get("groupId"));
+  if (!group.id) throw new InputError(group.message);
+  return { mode, groupId: group.id };
 }
 
 async function visibleBank(bank, session, role) {
