@@ -161,6 +161,8 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 .clickable-study:active{background:#add8bf;border-color:#4b8767;box-shadow:0 2px 5px #173c2d20;transform:translateY(1px) scale(.993)}
 @media(prefers-reduced-motion:reduce){.clickable-study{transition:none}.clickable-study:hover,.clickable-study:active{transform:none}}
 @media(max-width:650px){.study-resume .study-arrow{grid-column:2;grid-row:1}.study-resume .resume-meter{grid-column:1/-1}.study-resume.clickable-study{grid-template-columns:minmax(0,1fr) auto}}
+.package-card-top{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.package-card-status{margin-top:auto}
 </style>
 </head>
 <body>
@@ -587,13 +589,14 @@ function packageCard(item, index) {
   if (saved?.attempt) status += ` · ${answered}/${saved.attempt.ids.length} terjawab`;
   if (saved?.result && !saved.attempt) status += ` · Skor terakhir ${score(item, saved.result).percentage}/100`;
   const action = saved?.attempt ? "Lanjutkan" : saved?.result ? "Lihat hasil" : item.questions.length ? "Mulai latihan" : "Belum ada soal";
-  return `<article class="card">
-    <span class="icon" aria-hidden="true">${index + 1}</span>
+  const canOpen = action !== "Belum ada soal";
+  const href = item.special || item.groupId ? "#soal-khusus" : "#latihan";
+  const content = `<div class="package-card-top"><span class="icon" aria-hidden="true">${index + 1}</span>${canOpen ? '<span class="study-arrow" aria-hidden="true">→</span>' : ""}</div>
     <h3>${escapeHtml(item.title)}</h3>
-    <p class="muted">${escapeHtml(item.topic)}</p>
-    <p class="muted small">${status}</p>
-    <button class="btn primary" data-action="open" data-id="${item.id}" aria-label="${action} ${escapeHtml(item.title)}" ${action === "Belum ada soal" ? "disabled" : ""}>${action}</button>
-  </article>`;
+    ${item.topic ? `<p class="muted">${escapeHtml(item.topic)}</p>` : ""}
+    <p class="muted small package-card-status">${status}</p>`;
+  return canOpen ? `<a class="card clickable-study package-card" href="${href}" data-action="open" data-id="${escapeHtml(item.id)}" aria-label="${action} ${escapeHtml(item.title)}">${content}</a>`
+    : `<article class="card package-card">${content}</article>`;
 }
 
 function openPackage(id) {
@@ -1715,7 +1718,7 @@ async function loadUserDirectory(button) {
 }
 
 main.addEventListener("click", event => {
-  const button = event.target.closest('button[data-action], a[data-action="resume-home"]');
+  const button = event.target.closest('button[data-action], a[data-action]');
   if (!button) return;
   const { action, id, index } = button.dataset;
   if (action === "user-directory") return loadUserDirectory(button);
@@ -1758,7 +1761,11 @@ main.addEventListener("click", event => {
     history.pushState(null, "", pack.special || pack.groupId ? "#soal-khusus" : "#latihan");
     return openPackage(id);
   }
-  if (action === "open") return openPackage(id);
+  if (action === "open") {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    return openPackage(id);
+  }
   if (action === "filter") {
     filter = id;
     render();
