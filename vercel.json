@@ -15,6 +15,10 @@
     {
       "src": "admin-cat.png",
       "use": "@vercel/static"
+    },
+    {
+      "src": "Golden-Eyed Cat Mascot Icon.png",
+      "use": "@vercel/static"
     }
   ],
   "regions": [
@@ -36,6 +40,9 @@
     {
       "dest": "/admin-cat.png",
       "src": "/admin-cat.png"
+    },
+    {
+      "handle": "filesystem"
     }
   ]
 }
