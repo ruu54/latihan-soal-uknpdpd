@@ -67,6 +67,10 @@ h3{font-size:21px;letter-spacing:-.02em}
 .manage-list{display:grid;gap:8px;padding:0;margin:0;list-style:none}
 .manage-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:8px;border-bottom:1px solid var(--line)}
 .manage-list li span{min-width:0;overflow-wrap:anywhere}
+.manage-list .account-row{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.account-row .account-settings{grid-column:1/-1}
+.account-tags{align-items:center}
+.account-tags button{min-height:35px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .question-title{font-size:22px}
@@ -859,7 +863,6 @@ async function saveSpecialForm(form, action) {
 async function loadSpecialGroups() {
   const datalist = main.querySelector("#specialGroupOptions");
   if (!datalist) return;
-  const status = main.querySelector("#specialGroupList");
   try {
     const { groups } = await accountRequest({ action: "special-groups" });
     datalist.replaceChildren(...groups.map(group => {
@@ -868,9 +871,8 @@ async function loadSpecialGroups() {
       option.label = group.name;
       return option;
     }));
-    status.textContent = groups.length ? groups.map(group => group.id.toUpperCase() + " · " + group.name).join(" | ") : "Belum ada kelompok akses.";
-  } catch (error) {
-    status.textContent = error.message;
+  } catch {
+    // Admin can still type a tag when suggestions cannot load.
   }
 }
 
@@ -936,16 +938,7 @@ function renderAdmin() {
         </form>
       </details>
       <details class="disclosure">
-        <summary>Kelola moderator</summary>
-        <form class="admin-form stack disclosure-body" id="roleSettings">
-          <label>Username terdaftar<input name="username" maxlength="30" required></label>
-          <label>Peran<select name="role"><option value="moderator">Moderator</option><option value="member">Member</option></select></label>
-          <div><button class="btn" type="submit">Simpan peran</button></div>
-          <p role="status"></p>
-        </form>
-      </details>
-      <details class="disclosure">
-        <summary>Daftar akun terdaftar</summary>
+        <summary>Kelola Akun</summary>
         <div class="disclosure-body stack" data-directory="users">
           <p class="muted small">Aktif jika ada aktivitas dalam 3 menit terakhir. Waktu dalam WIB.</p>
           <ul class="manage-list" aria-label="Akun terdaftar"></ul>
@@ -966,7 +959,7 @@ function renderAdmin() {
     <section class="panel stack" aria-labelledby="adminTitle">
       ${isAdmin ? '<h2 class="question-title" id="adminTitle">Kelola Bank Soal</h2>' :
         '<h1 class="question-title" id="adminTitle" tabindex="-1">Kelola Bank Soal</h1>'}
-      ${isAdmin ? '<details class="disclosure"><summary>Kelompok Akses Khusus</summary><div class="disclosure-body stack"><p id="specialGroupList" class="muted small" role="status"></p><datalist id="specialGroupOptions"></datalist><form id="specialGroupSettings" class="admin-form stack"><label>Tag / kode redeem<input name="id" minlength="2" maxlength="40" placeholder="KOMSP1" required></label><label>Nama kelompok (opsional)<input name="name" maxlength="80"></label><p class="muted small">Tag juga menjadi kode redeem. Kamu bisa membuat tag langsung saat menambahkan paket khusus.</p><div><button class="btn primary" type="submit">Simpan kelompok</button></div><p role="status"></p></form></div></details>' : ""}
+      ${isAdmin ? '<datalist id="specialGroupOptions"></datalist>' : ""}
       <div class="actions" role="group" aria-label="Kelola bank soal">
         ${isAdmin ? '<button type="button" class="btn filter" data-action="admin-create" aria-pressed="false">Buat Paket Baru</button>' : ""}
         <button type="button" class="btn filter" data-action="admin-bank" aria-pressed="true">Daftar Bank Soal</button>
@@ -1337,29 +1330,10 @@ async function submitAdminSetup(form) {
   }
 }
 
-async function saveAccountRole(form) {
-  const button = form.querySelector("button");
-  const status = form.querySelector('[role="status"]');
-  button.disabled = true;
-  try {
-    await accountRequest({ action: "set-role", username: form.elements.username.value, role: form.elements.role.value });
-    status.textContent = "Peran akun tersimpan.";
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-
 main.addEventListener("submit", event => {
   if (event.target.id === "redeemSpecial") {
     event.preventDefault();
     saveSpecialForm(event.target, "redeem-special");
-    return;
-  }
-  if (event.target.id === "specialGroupSettings") {
-    event.preventDefault();
-    saveSpecialForm(event.target, "save-special-group");
     return;
   }
   if (event.target.id === "accessSettings") {
@@ -1372,10 +1346,9 @@ main.addEventListener("submit", event => {
     saveQuestionEditor(event.target);
     return;
   }
-  if (event.target.id === "adminSetup" || event.target.id === "roleSettings") {
+  if (event.target.id === "adminSetup") {
     event.preventDefault();
-    if (event.target.id === "adminSetup") submitAdminSetup(event.target);
-    else saveAccountRole(event.target);
+    submitAdminSetup(event.target);
     return;
   }
   if (event.target.id !== "importForm") return;
@@ -1550,6 +1523,71 @@ finishDialog.addEventListener("close", () => {
   go("result");
 });
 
+function appendAccountSettings(row, name, item, groups) {
+  row.classList.add("account-row");
+  const panel = document.createElement("details");
+  panel.className = "disclosure account-settings";
+  panel.innerHTML = '<summary>Atur ' + escapeHtml(item.name) + '</summary><div class="disclosure-body admin-form stack">' +
+    '<form class="stack" data-edit-role><label>Peran<select name="role"><option value="member">Member</option><option value="moderator">Moderator</option></select></label><div><button class="btn" type="submit">Simpan peran</button></div></form>' +
+    '<div class="stack"><strong>Tag akses Soal Khusus</strong><div class="actions account-tags"></div><form class="stack" data-add-tag><label>Tambah tag<select name="tag" required></select></label><div><button class="btn" type="submit">Tambah tag</button></div></form></div>' +
+    '<p class="muted small" role="status"></p></div>';
+  const role = panel.querySelector('[data-edit-role]');
+  const tags = panel.querySelector(".account-tags");
+  const add = panel.querySelector('[data-add-tag]');
+  const status = panel.querySelector('[role="status"]');
+  const assigned = new Set(item.tags);
+  role.elements.role.value = item.role;
+  function renderTags() {
+    tags.replaceChildren(...[...assigned].sort().map(tag => {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn danger";
+      remove.textContent = "Hapus " + tag.toUpperCase();
+      remove.addEventListener("click", () => {
+        if (window.confirm("Cabut akses tag " + tag.toUpperCase() + " dari akun " + item.name + "?")) changeTag(tag, false, remove);
+      });
+      return remove;
+    }));
+    if (!assigned.size) tags.textContent = "Belum ada tag.";
+    const available = groups.filter(group => !assigned.has(group.id));
+    add.elements.tag.replaceChildren(new Option("Pilih tag", ""), ...available.map(group => new Option(group.id.toUpperCase(), group.id)));
+    add.hidden = !available.length;
+  }
+  async function update(payload, button, apply) {
+    button.disabled = true;
+    status.textContent = "Menyimpan…";
+    try {
+      const data = await accountRequest({ ...payload, username: item.name });
+      apply(data);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  function changeTag(tag, enabled, button) {
+    return update({ action: "set-account-tag", tag, enabled }, button, data => {
+      if (data.enabled) assigned.add(data.tag);
+      else assigned.delete(data.tag);
+      renderTags();
+      status.textContent = "Tag " + data.tag.toUpperCase() + (data.enabled ? " ditambahkan." : " dicabut.");
+    });
+  }
+  role.addEventListener("submit", event => {
+    event.preventDefault();
+    update({ action: "set-role", role: role.elements.role.value }, role.querySelector("button"), data => {
+      name.textContent = item.name + (data.role === "moderator" ? " · Moderator" : " · Member");
+      status.textContent = "Peran akun tersimpan.";
+    });
+  });
+  add.addEventListener("submit", event => {
+    event.preventDefault();
+    changeTag(add.elements.tag.value, true, add.querySelector("button"));
+  });
+  renderTags();
+  row.append(panel);
+}
+
 async function loadUserDirectory(button) {
   const panel = button.closest("[data-directory]");
   const group = panel.dataset.directory;
@@ -1559,14 +1597,18 @@ async function loadUserDirectory(button) {
   status.textContent = "Memuat…";
   button.disabled = true;
   try {
-    const { entries, cursor } = await accountRequest({ action: "user-directory", group, cursor: button.dataset.cursor });
+    const [{ entries, cursor }, { groups }] = await Promise.all([
+      accountRequest({ action: "user-directory", group, cursor: button.dataset.cursor }),
+      group === "users" ? accountRequest({ action: "special-groups" }) : { groups: [] }
+    ]);
     if (!button.dataset.cursor) rows.replaceChildren();
     const activeSince = Date.now() - 180000;
     const formatDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
     for (const item of entries) {
       const row = document.createElement("li");
       const name = document.createElement("span");
-      name.textContent = item.name;
+      const roleLabel = { admin: "Admin", moderator: "Moderator", member: "Member" }[item.role];
+      name.textContent = roleLabel ? item.name + " · " + roleLabel : item.name;
       row.append(name);
       if (item.date && Number.isFinite(Date.parse(item.date))) {
         const time = document.createElement("time");
@@ -1582,6 +1624,7 @@ async function loadUserDirectory(button) {
         missing.textContent = "Belum tercatat";
         row.append(missing);
       }
+      if (roleLabel && item.role !== "admin") appendAccountSettings(row, name, item, groups);
       rows.append(row);
     }
     status.textContent = rows.children.length ? rows.children.length + " entri ditampilkan." :
