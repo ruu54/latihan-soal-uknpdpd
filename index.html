@@ -414,7 +414,7 @@ function go(nextPage) {
   page = nextPage;
   render();
   window.scrollTo(0, 0);
-  main.querySelector("h1")?.focus();
+  if (nextPage !== "home") main.querySelector("h1")?.focus();
 }
 
 function render() {
@@ -477,7 +477,7 @@ function renderHome() {
   const redeemOpen = main.querySelector("#dashboardRedeem")?.open || location.hash === "#soal-khusus/redeem";
   main.innerHTML = `
     <section class="hero" aria-labelledby="heroTitle">
-      <div><h1 id="heroTitle" tabindex="-1">Aku PeDe</h1>
+      <div><h1 id="heroTitle">Aku PeDe</h1>
       <p>Latihan Soal &amp; Try Out UKNPDPD 🐾</p></div>
       <img class="hero-mascot" src="/Golden-Eyed%20Cat%20Mascot%20Icon.png" width="146" height="146" alt="">
     </section>
