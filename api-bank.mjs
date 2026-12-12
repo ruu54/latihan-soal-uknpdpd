@@ -1,5 +1,5 @@
-import { accountRole, getSession, handleAccount } from "./accounts.mjs";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { accountRole, getSession, handleAccount, specialGrants, specialGroups } from "./accounts.mjs";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { get, head, list, put } from "@vercel/blob";
 import ExcelJS from "exceljs";
 import { collectBank, InputError, parseRows, prefix, prepareImport, preparePackageChange, prepareQuestionEdit, prepareRemoval } from "./bank.mjs";
@@ -34,6 +34,26 @@ async function fetchBank(deletedIds) {
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
   return collectBank(imports, deletedIds);
+}
+
+async function packagePlacement(form) {
+  const mode = form.get("packageMode") ?? "practice";
+  const access = form.get("packageAccess") ?? "ordinary";
+  if (!["practice", "tryout"].includes(mode) || !["ordinary", "special"].includes(access)) {
+    throw new InputError("Pilih mode dan akses paket yang valid.");
+  }
+  const groupId = access === "special" ? form.get("groupId") : null;
+  if (access === "special" && !(await specialGroups()).some(group => group.id === groupId)) {
+    throw new InputError("Pilih kelompok akses khusus yang sudah dibuat.");
+  }
+  return { mode, groupId };
+}
+
+async function visibleBank(bank, session, role) {
+  if (role === "admin") return bank;
+  const grants = bank.packages.some(pack => pack.groupId) ? await specialGrants(session) : new Set();
+  return { packages: bank.packages.filter(pack => !pack.groupId || grants.has(pack.groupId))
+    .map(pack => pack.mode === "tryout" ? { ...pack, questionCount: pack.questions.length, questions: [] } : pack) };
 }
 
 async function readRows(file) {
@@ -223,8 +243,9 @@ export default {
     if (!process.env.BLOB_READ_WRITE_TOKEN) return reply({ message: "Penyimpanan bank soal belum terhubung." }, 503);
     try {
       if (request.method === "GET") {
-        if (!getSession(request)) return reply({ message: "Masuk untuk melihat paket latihan." }, 401);
-        return reply(await fetchBank());
+        const session = getSession(request);
+        if (!session) return reply({ message: "Masuk untuk melihat paket latihan." }, 401);
+        return reply(await visibleBank(await fetchBank(), session, await accountRole(request)));
       }
       if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
         return reply({ message: "Format unggahan tidak didukung." }, 415);
@@ -239,7 +260,7 @@ export default {
         const explanationFile = form.get("explanationImageFile");
         const explanationImage = explanationFile instanceof File && explanationFile.size
           ? await readQuestionImage(explanationFile) : undefined;
-        const item = prepareQuestionEdit(form, await fetchBank(), image, explanationImage, maximumUpload);
+        const item = prepareQuestionEdit(form, await visibleBank(await fetchBank(), getSession(request), role), image, explanationImage, maximumUpload);
         await writeImport(item);
         return reply({ id: item.packId, edited: true });
       }
@@ -248,6 +269,14 @@ export default {
         const item = prepareRemoval(form, await fetchBank());
         await writeImport(item);
         return reply({ id: item.packId, removed: true });
+      }
+      if (mode === "package-placement") {
+        const packId = form.get("target");
+        if (!(await fetchBank()).packages.some(pack => pack.id === packId)) throw new InputError("Paket tidak ditemukan.");
+        const placement = await packagePlacement(form);
+        const importId = createHash("sha256").update(randomUUID()).digest("hex");
+        await writeImport({ importId, packId, placement, createdAt: new Date().toISOString() });
+        return reply({ id: packId, placementSaved: true });
       }
       if (mode === "rename-package" || mode === "delete-package") {
         const item = preparePackageChange(form, await fetchBank(), mode);
@@ -260,7 +289,9 @@ export default {
       const questions = parseRows(rows, imagesByRow);
       const deletedIds = new Set();
       const bank = await fetchBank(deletedIds);
-      const item = prepareImport(form, questions, bank.packages, deletedIds);
+      const placement = !String(form.get("target") ?? "").trim() ? await packagePlacement(form) : undefined;
+      const item = prepareImport(form, questions, bank.packages, deletedIds,
+        placement?.groupId || placement?.mode === "tryout" ? placement : undefined);
       const duplicate = await writeImport(item);
       return reply({ id: item.packId, count: item.questions.length, duplicate }, duplicate ? 200 : 201);
     } catch (error) {
