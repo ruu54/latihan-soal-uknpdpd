@@ -163,6 +163,10 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 @media(max-width:650px){.study-resume .study-arrow{grid-column:2;grid-row:1}.study-resume .resume-meter{grid-column:1/-1}.study-resume.clickable-study{grid-template-columns:minmax(0,1fr) auto}}
 .package-card-top{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .package-card-status{margin-top:auto}
+.tryout-preview{transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s}
+.tryout-preview .mode-status{opacity:0;background:#f5d6d3;color:#7b3432;transition:opacity .16s}
+@media(hover:hover){.tryout-preview:hover{background:#f9e9e6;border-color:#d6a6a1;box-shadow:0 9px 22px #63333016;transform:translateY(-2px)}.tryout-preview:hover .mode-status{opacity:1}}
+@media(prefers-reduced-motion:reduce){.tryout-preview,.tryout-preview .mode-status{transition:none}.tryout-preview:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -488,7 +492,7 @@ function renderHome() {
         <p class="muted">Kerjakan soal sesuai ritmemu dan lihat pembahasan setiap kali menyimpan jawaban.</p>
         <div id="practiceCount">${ordinaryPracticeCount()}</div>
       </a>
-      <section class="card mode-card" aria-labelledby="tryOutModeTitle">
+      <section class="card mode-card tryout-preview" aria-labelledby="tryOutModeTitle">
         <div class="mode-heading"><span class="mode-icon" aria-hidden="true">◷</span><h2 id="tryOutModeTitle">Try Out</h2></div>
         <p class="muted">Simulasi ujian dengan batas waktu dan pembahasan di akhir.</p>
         <span class="mode-status">Coming soon</span>
