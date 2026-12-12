@@ -28,7 +28,7 @@ async function read(path) {
 function write(path, value, existing) {
   return put(path, JSON.stringify(value), {
     access: "private", addRandomSuffix: false, contentType: "application/json",
-    cacheControlMaxAge: 0,
+    cacheControlMaxAge: 60,
     allowOverwrite: Boolean(existing), ...(existing ? { ifMatch: existing.etag } : {})
   });
 }
