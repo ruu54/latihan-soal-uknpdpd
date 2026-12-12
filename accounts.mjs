@@ -43,12 +43,13 @@ function write(path, value, existing) {
   });
 }
 
-async function recordLastSession(path, lastSessionAt) {
+async function recordLastSession(path, lastSessionAt, field = "lastSessionAt") {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const current = await read(path, true);
-      if (!current || current.value.lastSessionAt >= lastSessionAt) return;
-      await write(path, { ...current.value, lastSessionAt }, current);
+      if (!current || current.value[field] >= lastSessionAt) return;
+      if (field === "lastActiveAt" && Date.parse(lastSessionAt) - Date.parse(current.value[field]) < 60000) return;
+      await write(path, { ...current.value, [field]: lastSessionAt }, current);
       return;
     } catch {
       if (attempt === 2) console.warn("Unable to record last account session");
@@ -160,6 +161,13 @@ export async function handleAccount(request, authorized) {
       await write(settingsPath, { code: sign("access", code) }, await read(settingsPath, true));
       return answer({ configured: true });
     }
+    if (action === "activity") {
+      if (!session) return answer({ message: "Sesi berakhir." }, 401);
+      const path = session.kind === "user" ? userPath(session.id) :
+        typeof session.id === "string" && /^\d{13}-[a-f0-9]{24}$/.test(session.id) ? guestLogPrefix + session.id + ".json" : null;
+      if (path) await recordLastSession(path, new Date().toISOString(), "lastActiveAt");
+      return answer({});
+    }
     if (action === "user-directory") {
       if (await accountRole(request) !== "admin") return answer({ message: "Hanya admin yang dapat melihat daftar pengguna." }, 403);
       if (!["users", "guests"].includes(data.group)) return answer({ message: "Daftar pengguna tidak dikenal." }, 400);
@@ -170,7 +178,8 @@ export async function handleAccount(request, authorized) {
       const page = await list({ prefix, cursor: data.cursor, limit: 25 });
       const entries = (await Promise.all(page.blobs.map(async blob => {
         const item = await read(blob.pathname);
-        return item ? { name: item.value.name, date: data.group === "guests" ? item.value.date : item.value.lastSessionAt ?? null } : null;
+        if (!item) return null;
+        return { name: item.value.name, date: [item.value.lastActiveAt, item.value.lastSessionAt, item.value.date].filter(Boolean).sort().at(-1) ?? null };
       }))).filter(Boolean);
       return answer({ entries, cursor: page.hasMore ? page.cursor : null });
     }
@@ -233,9 +242,10 @@ export async function handleAccount(request, authorized) {
       const date = new Date();
       // Ascending blob paths put recent guest sessions first.
       const stamp = String(9999999999999 - date.getTime()).padStart(13, "0");
-      const path = guestLogPrefix + stamp + "-" + randomBytes(12).toString("hex") + ".json";
+      const id = stamp + "-" + randomBytes(12).toString("hex");
+      const path = guestLogPrefix + id + ".json";
       await write(path, { name, date: date.toISOString() }, null);
-      return answer({ kind: "guest", name }, 200, openSession("guest", name));
+      return answer({ kind: "guest", name }, 200, openSession("guest", name, id));
     }
     const name = typeof data.username === "string" ? data.username.trim().normalize("NFKC") : "";
     const password = typeof data.password === "string" ? data.password : "";
