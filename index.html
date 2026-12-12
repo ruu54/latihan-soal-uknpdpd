@@ -20,8 +20,8 @@ button:disabled{cursor:default;opacity:.5}
 header{border-bottom:1px solid var(--line);background:var(--paper)}
 .top{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .brand{background:none;border:0;padding:0;display:flex;align-items:center;gap:10px;color:var(--ink);font-size:clamp(14px,3.5vw,19px);font-weight:750;text-align:left;line-height:1.2}
-.mark,.icon{display:grid;place-items:center;font-weight:750}
-.mark{width:34px;height:34px;flex-shrink:0;border-radius:10px;background:var(--green);color:white;font-size:18px}
+.icon{display:grid;place-items:center;font-weight:750}
+.mark{display:block;width:34px;height:34px;flex-shrink:0;border-radius:10px;object-fit:contain}
 main{padding-block:44px 56px}
 h1,h2,h3,p{margin:0}
 h1,h2,h3{line-height:1.18}
@@ -132,7 +132,7 @@ dialog input{display:block;width:100%;border:1px solid var(--line);border-radius
 <body>
 <header>
   <div class="wrap top">
-    <button class="brand" id="homeButton" type="button"><span class="mark" aria-hidden="true">▤</span>Aku PeDe</button>
+    <button class="brand" id="homeButton" type="button"><img class="mark" src="/Golden-Eyed%20Cat%20Mascot%20Icon.png" width="34" height="34" alt="">Aku PeDe</button>
     <button class="btn" id="profileButton" type="button">Masuk</button>
   </div>
 </header>
